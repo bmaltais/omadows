@@ -18,8 +18,10 @@
 # it is installed and enabled (Omarchy's next/previous workspace move to Super+Ctrl+Right/Left); with --taskbar, StartBar's Task
 # View button too. uninstall.sh disables and removes it.
 # ./accent (not an install flag) makes the accent follow the wallpaper; a reinstall puts the colour you set back into the new theme files.
-# --files-only installs the theme folders and nothing else: no extras, no hints. The extras are turned on and off
-# one by one with ./extras (these flags call it); omalook uses both.
+# --files-only installs the theme folders and nothing else: no extras, no hints, except one: when an Omadows theme is
+# the active one and its files changed, it says "Run: omarchy theme set NAME", because Omarchy takes backgrounds and
+# colours from a rendered copy of the active theme, which only `omarchy theme set` refreshes (it never runs that for you).
+# The extras are turned on and off one by one with ./extras (these flags call it); omalook uses both.
 # (OMADOWS_ASSETS_CONF and OMADOWS_TASKVIEW_CONF point at other pins files; the tests use them.)
 set -eu
 
@@ -48,6 +50,11 @@ dest=$HOME/.config/omarchy/themes
 state=${XDG_STATE_HOME:-$HOME/.local/state}/omadows
 marker=.omadows
 
+# A fingerprint of a folder's files, to tell whether an install changed the active theme.
+tree_sum() {
+  if [[ -d $1 ]]; then (cd "$1" && find . -type f -print0 | sort -z | xargs -0 -r sha256sum | sha256sum); else echo none; fi
+}
+
 themes=()
 for dir in "$here"/themes/*/; do
   themes+=("$(basename "$dir")")
@@ -65,6 +72,11 @@ done
 ((switcher)) && "$here/extras" check switcher
 ((taskview)) && "$here/extras" check taskview
 
+# The active theme, when it is an Omadows one: its files before the install, to compare after (the accent put back included).
+active=$(cat "$HOME/.local/state/omarchy/current/theme.name" 2>/dev/null || true)
+before=
+[[ -n $active && -f $dest/$active/$marker ]] && before=$(tree_sum "$dest/$active")
+
 mkdir -p "$dest"
 stage=
 trap '[[ -z $stage ]] || rm -rf "$stage"' EXIT
@@ -81,7 +93,6 @@ for name in "${themes[@]}"; do
 done
 
 # Remember the theme to go back to: the active one, unless it is an Omadows theme.
-active=$(cat "$HOME/.local/state/omarchy/current/theme.name" 2>/dev/null || true)
 if [[ -n $active && ! -f $dest/$active/$marker ]]; then
   mkdir -p "$state"
   echo "$active" >"$state/previous-theme"
@@ -92,7 +103,12 @@ if [[ -f $state/accent.json ]]; then
   "$here/accent" --reapply || echo "install: could not put your accent colour back; run ./accent --status, or ./accent --reset." >&2
 fi
 
+# Omarchy reads backgrounds and colours from a rendered copy of the active theme: only `omarchy theme set` renders it again.
+reload_hint=0
+[[ -n $before && $(tree_sum "$dest/$active") != "$before" ]] && reload_hint=1
+
 if ((files_only)); then
+  ((reload_hint)) && echo "$active is active and changed: Run: omarchy theme set $active"
   exit 0
 fi
 
@@ -144,8 +160,9 @@ echo "Switch with one of:"
 for name in "${themes[@]}"; do
   echo "  omarchy theme set $name"
 done
-if [[ -n $active && -f $dest/$active/$marker ]]; then
-  echo "$active is active: run 'omarchy theme set $active' again to load this update."
+# An Omadows theme in use also has to load again for an extra just turned on (its keys, Alt+Tab, Win+Tab).
+if [[ -n $before ]] && ((reload_hint || appearance || floating || taskbar || topbar || switcher || taskview)); then
+  echo "$active is active: Run: omarchy theme set $active"
 fi
 echo
 echo "The theme also takes Super+E, L, I, V, Shift+S, Ctrl+Shift+Esc, Alt+F4 and the arrows;"

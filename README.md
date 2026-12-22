@@ -391,7 +391,9 @@ folders:
 plugin folder, the hook), so turning it off puts that value back. `NAME on` is the one case where an extra is on with no
 such record: your own floating layout, which is not ours to change. `omalook` reads both.
 
-`./install.sh --files-only` installs just the theme folders. `omalook` uses these two to switch the whole look in one
+`./install.sh --files-only` installs just the theme folders (and, when an Omadows theme is the active one and its files
+changed, prints `Run: omarchy theme set NAME`: Omarchy takes backgrounds and colours from a rendered copy of the active
+theme, which only `omarchy theme set` refreshes; omadows never runs that for you). `omalook` uses these two to switch the whole look in one
 step. Turning `appearance` off keeps the downloaded GTK theme, icons, cursor and font on disk, so turning it on again
 needs no download; `uninstall.sh` removes them.
 

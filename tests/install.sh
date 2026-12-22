@@ -87,6 +87,28 @@ expect "uninstall, other theme active" run "$root/uninstall.sh"
 [[ ! -e $themes/omadows ]] || fail "uninstall: left a folder"
 
 
+# the reload hint: only when the active theme is an Omadows one and its files changed
+new_home h tokyo-night
+run "$root/install.sh" --files-only >"$scratch/out" 2>&1
+grep -q 'Run: omarchy theme set' "$scratch/out" && fail "hint: printed with another theme active"
+echo omadows >"$home/.local/state/omarchy/current/theme.name"
+run "$root/install.sh" --files-only >"$scratch/out" 2>&1
+grep -q 'Run: omarchy theme set' "$scratch/out" && fail "hint: printed although nothing changed"
+echo stale >"$themes/omadows/stale.txt"
+run "$root/install.sh" --files-only >"$scratch/out" 2>&1
+grep -qx 'omadows is active and changed: Run: omarchy theme set omadows' "$scratch/out" || fail "hint: not printed for a changed active theme: $(cat "$scratch/out")"
+grep -q 'Run: omarchy theme set omadows-light' "$scratch/out" && fail "hint: named the theme that is not active"
+run "$root/install.sh" --files-only >"$scratch/out" 2>&1
+grep -q 'Run: omarchy theme set' "$scratch/out" && fail "hint: printed on a second install"
+echo omadows-light >"$home/.local/state/omarchy/current/theme.name"
+echo stale >"$themes/omadows-light/stale.txt"
+run "$root/install.sh" --files-only >"$scratch/out" 2>&1
+grep -qx 'omadows-light is active and changed: Run: omarchy theme set omadows-light' "$scratch/out" || fail "hint: wrong name for the light theme"
+[[ $(cat "$home/.local/state/omarchy/current/theme.name") == omadows-light && ! -e $home/omarchy-calls ]] || fail "hint: ran omarchy for the user"
+echo stale >"$themes/omadows-light/stale.txt"
+run "$root/install.sh" >"$scratch/out" 2>&1
+[[ $(grep -c 'Run: omarchy theme set' "$scratch/out") == 1 ]] || fail "hint: not exactly once in a full install"
+
 # --floating: records the earlier layout once, sets floating, and uninstall puts it back
 cat >"$scratch/bin/omarchy-hyprland-workspace-layout-default" <<'STUB'
 #!/bin/bash
