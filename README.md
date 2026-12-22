@@ -261,7 +261,7 @@ own README, tests and issues. The extra clones it from GitHub at the commit pinn
 checkout is exactly that commit, and only then puts it in `~/.config/omarchy/plugins/` with a `.omadows` marker (which records
 the commit) and enables it with `omarchy plugin enable`. Needs `git`.
 
-**omaview is private until the owner releases it.** On a machine that cannot read the repository (or without a network),
+**omaview is its own public repo (MIT).** On a machine that cannot read it (or without a network),
 the fetch fails; the extra says so, installs nothing and leaves everything as it was, and the other extras go on.
 
 **Keys.** With the plugin installed and enabled, the themes bind Super+Tab to it (Omarchy's `{ panel = id }` dispatcher, a

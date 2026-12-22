@@ -81,8 +81,8 @@ taskbar_off() { "$here/taskbar/omadows-taskbar" restore || echo "uninstall: coul
 
 # ---------------------------------------------------------------- taskview
 # omaview is not part of this repo: it is cloned from the pinned URL and commit of taskview/omaview.conf, checked out, compared with
-# the pin, and only then moved into place, so a failure leaves the plugins folder as it was. While the repo is private, a machine
-# without access to it says so and installs nothing. The folder is ours when it holds our marker (which also records the commit).
+# the pin, and only then moved into place, so a failure leaves the plugins folder as it was. A machine
+# that cannot reach it says so and installs nothing. The folder is ours when it holds our marker (which also records the commit).
 taskview_check() { [[ ! -e $taskview_dest || -f $taskview_dest/$marker ]] || refuse "$taskview_dest" plugin; }
 taskview_status() { [[ -f $taskview_dest/$marker ]] && echo ours; }
 taskview_fail() { echo "install: $*" >&2; echo "install: the Task View was not installed; nothing was changed." >&2; }
@@ -96,7 +96,7 @@ taskview_fetch() {
   fi
   command -v git >/dev/null || { taskview_fail "git is needed to fetch omaview."; return 1; }
   if ! GIT_TERMINAL_PROMPT=0 git clone --quiet --no-checkout "$url" "$stage" 2>/dev/null; then
-    taskview_fail "could not fetch omaview from $url (no network, or the repository is private until the owner releases it)."
+    taskview_fail "could not fetch omaview from $url (no network, or the repository cannot be read)."
     return 1
   fi
   if ! git -C "$stage" -c advice.detachedHead=false checkout --quiet --detach "$commit" 2>/dev/null; then

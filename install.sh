@@ -13,8 +13,8 @@
 # tray overflow (set by --taskbar) show the same icons; each one's place is recorded and uninstall.sh puts it back (taskbar/omadows-topbar).
 # --switcher installs the Alt+Tab window switcher (plugin-switcher/, a shell plugin) into ~/.config/omarchy/plugins and
 # enables it. The themes take Alt+Tab for it only while it is installed and enabled; uninstall.sh disables and removes it.
-# --taskview installs the Win+Tab Task View: omaview, a shell plugin from its own repo (github.com/bmaltais/omaview, private until the
-# owner releases it), fetched at the commit pinned in taskview/omaview.conf and enabled. The themes take Super+Tab for it only while
+# --taskview installs the Win+Tab Task View: omaview, a shell plugin from its own repo (github.com/bmaltais/omaview, MIT, public), fetched at the
+# commit pinned in taskview/omaview.conf and enabled. The themes take Super+Tab for it only while
 # it is installed and enabled (Omarchy's next/previous workspace move to Super+Ctrl+Right/Left); with --taskbar, StartBar's Task
 # View button too. uninstall.sh disables and removes it.
 # --files-only installs the theme folders and nothing else: no extras, no hints. The extras are turned on and off

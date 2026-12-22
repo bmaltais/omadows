@@ -141,7 +141,7 @@ for c in nowhere nocommit shortpin empty; do
 done
 conf=$scratch/nowhere.conf
 run "$root/extras" on taskview >"$scratch/out" 2>&1
-grep -q 'private until the owner releases it' "$scratch/out" || fail "fetch failure: does not say the repo may be private"
+grep -q 'cannot be read' "$scratch/out" || fail "fetch failure: does not say the repo could not be read"
 # a failed update leaves the earlier install as it was
 conf=$scratch/good.conf
 run "$root/extras" on taskview >/dev/null 2>&1
