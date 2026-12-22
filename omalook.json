@@ -3,18 +3,46 @@
   "name": "windows",
   "title": "Windows 11 look (omadows)",
   "marker": ".omadows",
-  "themes": {"dark": "omadows", "light": "omadows-light"},
-  "source": {"git": "https://github.com/bmaltais/omadows"},
-  "install": ["./install.sh", "--files-only"],
-  "uninstall": ["./uninstall.sh"],
+  "themes": {
+    "dark": "omadows",
+    "light": "omadows-light"
+  },
+  "source": {
+    "git": "https://github.com/bmaltais/omadows"
+  },
+  "install": [
+    "./install.sh",
+    "--files-only"
+  ],
+  "uninstall": [
+    "./uninstall.sh"
+  ],
   "previousState": "extras",
   "extras": {
-    "command": ["./extras"],
+    "command": [
+      "./extras"
+    ],
     "available": [
-      {"name": "floating", "description": "new windows float, with titlebars, drag and snap", "default": true},
-      {"name": "taskbar", "description": "StartBar set up like the Windows 11 taskbar", "default": true},
-      {"name": "appearance", "description": "Fluent GTK theme, Win11 icons, cursor and font in apps (downloads pinned assets once)", "default": true},
-      {"name": "switcher", "description": "Windows-style Alt+Tab window switcher plugin", "default": false}
+      {
+        "name": "floating",
+        "description": "new windows float, with titlebars, drag and snap",
+        "default": true
+      },
+      {
+        "name": "taskbar",
+        "description": "StartBar set up like the Windows 11 taskbar",
+        "default": true
+      },
+      {
+        "name": "appearance",
+        "description": "Fluent GTK theme, Win11 icons, cursor and font in apps (downloads pinned assets once)",
+        "default": true
+      },
+      {
+        "name": "switcher",
+        "description": "Windows-style Alt+Tab window switcher plugin",
+        "default": true
+      }
     ]
   }
 }
