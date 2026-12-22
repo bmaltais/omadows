@@ -441,8 +441,9 @@ its hue, with a capped selection saturation; a grey accent is kept when it reads
 every rule that fired; `.dressed` in the folder records them, with the source theme, its git commit and the date.
 `colors.toml` is written from the parsed colours, never copied, because the shell, StartBar's `theme` colour scheme, the
 terminals and the app templates all read it. The look's `hyprland.lua`, `foot.ini`, `ghostty.conf` and Lua modules are
-written beside it, and the `.omadows` marker, so the accent, appearance and omalook all treat it as an Omadows theme
-(`./uninstall.sh` removes dressed themes too). The colour rules are in `colour/dress_colour.py`, the files in
+written beside it, and the `.omadows` marker, so the appearance hook treats it as an Omadows theme (`./uninstall.sh`
+removes dressed themes too). `./accent` and omalook still go by the repo's own theme names: `./accent` does not recolour a
+dressed theme (re-dress it instead), and omalook does not yet know dressed themes. The colour rules are in `colour/dress_colour.py`, the files in
 `colour/dress_files.py`; a test renders the shipped themes' terminal and Hyprland files from their palettes with the same code.
 
 **Licences: links only.** The wallpapers, intro and loop clips (`backgrounds/`, with its `intros/` and `loops/`) and the
@@ -454,10 +455,11 @@ terminal or app files, which could fight the look. It refuses a theme that is no
 (it names the key), a name with a path in it, an Omadows theme, and a `windows-<theme>` folder it did not make. It never runs
 `omarchy theme set`. Run it again after `omarchy theme update` to follow the source.
 
-**Not verified** (no desktop was driven): that a dressed theme loads in Hyprland, its titlebars and live accent changes;
-StartBar's `theme` colour scheme taking the colours; intro and loop clips through the links; the picker's name for
-`windows-<theme>`; and that `omarchy theme set` stages the wallpaper links (its script copies a user theme with `cp -r`, which keeps
-links; read, not run).
+**Verified on a real desktop** (2026-12-22, `windows-frost`): `omarchy theme set` applies it and back; the Fluent surfaces,
+the 1 px accent border, rounded corners, Windows titlebar and Ghostty colours show; the source's wallpapers come through the links.
+
+**Not verified:** StartBar's `theme` colour scheme taking the colours; intro and loop clips through the links; the picker's name
+for `windows-<theme>`.
 
 ## Extras on their own
 
