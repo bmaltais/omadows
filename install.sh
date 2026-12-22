@@ -17,6 +17,8 @@
 # commit pinned in taskview/omaview.conf and enabled. The themes take Super+Tab for it only while
 # it is installed and enabled (Omarchy's next/previous workspace move to Super+Ctrl+Right/Left); with --taskbar, StartBar's Task
 # View button too. uninstall.sh disables and removes it.
+# --sounds gives each notification a short CC0 sound (Omarchy plays none): a user service, omadows-sounds, that watches the session bus.
+# Your own files in ~/.config/omadows/sounds win over the shipped ones; uninstall.sh stops and removes the service.
 # ./accent (not an install flag) makes the accent follow the wallpaper; a reinstall puts the colour you set back into the new theme files.
 # --files-only installs the theme folders and nothing else: no extras, no hints, except one: when an Omadows theme is
 # the active one and its files changed, it says "Run: omarchy theme set NAME", because Omarchy takes backgrounds and
@@ -31,6 +33,7 @@ taskbar=0
 topbar=0
 switcher=0
 taskview=0
+sounds=0
 files_only=0
 for arg in "$@"; do
   case $arg in
@@ -40,8 +43,9 @@ for arg in "$@"; do
     --topbar) topbar=1 ;;
     --switcher) switcher=1 ;;
     --taskview) taskview=1 ;;
+    --sounds) sounds=1 ;;
     --files-only) files_only=1 ;;
-    *) echo "usage: install.sh [--floating] [--appearance] [--taskbar] [--topbar] [--switcher] [--taskview] | --files-only" >&2; exit 1 ;;
+    *) echo "usage: install.sh [--floating] [--appearance] [--taskbar] [--topbar] [--switcher] [--taskview] [--sounds] | --files-only" >&2; exit 1 ;;
   esac
 done
 
@@ -71,6 +75,7 @@ done
 
 ((switcher)) && "$here/extras" check switcher
 ((taskview)) && "$here/extras" check taskview
+((sounds)) && "$here/extras" check sounds
 
 # The active theme, when it is an Omadows one: its files before the install, to compare after (the accent put back included).
 active=$(cat "$HOME/.local/state/omarchy/current/theme.name" 2>/dev/null || true)
@@ -153,6 +158,13 @@ if ((switcher)); then
 else
   echo
   echo "For a Windows-style Alt+Tab window switcher, run: ./install.sh --switcher"
+fi
+
+if ((sounds)); then
+  "$here/extras" on sounds
+else
+  echo
+  echo "For a short (CC0, not Windows) sound on each notification, run: ./install.sh --sounds"
 fi
 
 echo
