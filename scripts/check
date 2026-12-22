@@ -93,11 +93,16 @@ if [[ -x $omarchy_path/bin/omarchy-theme-set-templates ]]; then
     home=$scratch/render-$name
     next=$home/.local/state/omarchy/current/next-theme
     mkdir -p "$next"
-    cp "$t/colors.toml" "$next/"
+    cp "$t/colors.toml" "$t/shell.notifications.toml" "$next/"
     env -i PATH="$omarchy_path/bin:/usr/bin" HOME="$home" OMARCHY_PATH="$omarchy_path" LANG=C.UTF-8 \
       omarchy-theme-set-templates >/dev/null 2>&1 || fail "$name: omarchy-theme-set-templates failed"
     diff <(grep -vE '^alpha=' "$t/foot.ini") "$next/foot.ini" >/dev/null ||
       fail "$name: foot.ini differs from Omarchy's template beyond alpha="
+    # shell.notifications.toml: Omarchy puts it in place of the [notifications] section of shell.toml, and only that section
+    diff <(grep -E '^[a-z-]+ *=' "$t/shell.notifications.toml" | tr -d ' ') \
+      <(awk '/^\[notifications\]/ {p=1; next} /^\[/ {p=0} p && /^[a-z-]+ *=/' "$next/shell.toml" | tr -d ' ') >/dev/null ||
+      fail "$name: [notifications] of the rendered shell.toml is not the one of shell.notifications.toml"
+    grep -q '^countdown' "$t/shell.notifications.toml" && fail "$name: shell.notifications.toml sets countdown, which must follow the accent"
     # ghostty.conf: the template, plus comments and Omadows' own two lines
     grep -vE '^(#|background-opacity|background-blur|$)' "$t/ghostty.conf" | diff - <(grep -v '^$' "$next/ghostty.conf") >/dev/null ||
       fail "$name: ghostty.conf has lines beyond Omarchy's template and Omadows' own"
