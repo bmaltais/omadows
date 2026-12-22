@@ -1,5 +1,9 @@
 #!/usr/bin/env python3
-"""Draws the four Omadows wallpapers: abstract blue "blooms" made of soft, overlapping petals.
+"""Draws the four Omadows "bloom" wallpapers: abstract blue blooms made of soft, overlapping petals.
+
+This makes ONLY the files named in WALLPAPERS below (the 1-bloom-* and 2-bloom-* ones). The other wallpapers in
+themes/*/backgrounds/ (3-* and up) are AI-generated, not drawn here, and this script neither writes nor deletes them;
+see docs/wallpapers-provenance.md for how those were made.
 
 Original art, drawn from nothing but the numbers below (a fixed seed, so the same files come out each
 time). Needs python3, numpy and ImageMagick (`magick`); writes 3840x2160 JPEGs into themes/*/backgrounds/.

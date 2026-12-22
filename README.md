@@ -15,7 +15,13 @@ omadows uses no Microsoft wallpaper, font, icon, sound or logo; the name only sa
 - **Titlebars**: title on the left; minimize, maximize and close on the right, as plain glyphs.
 - **Terminals**: foot and Ghostty colours to match. The dark ones are 95% opaque with blur (a hint of Mica); the
   light ones are solid.
-- **Wallpapers**: two abstract blue "blooms" per theme, drawn for this project (`scripts/make-wallpapers.py`).
+- **Wallpapers**: abstract art, nothing from Microsoft. Each theme has two blue "blooms" drawn by code
+  (`scripts/make-wallpapers.py`); on top of those, Omadows has seven dark and Omadows Light two light wallpapers that are
+  AI-generated (FLUX.2 Klein 4B, Apache-2.0, run in the author's own image app Fugue; prompts and settings in
+  [`docs/wallpapers-provenance.md`](docs/wallpapers-provenance.md), licence note in `CREDITS.md`). Dark ones are only in
+  the dark theme and light ones only in the light theme. Omarchy's background picker and next-background key cycle through
+  them (the blooms come first, so a fresh `omarchy theme set` starts on one). To make the accent match whichever one is
+  set, run [`./accent --from-wallpaper`](#accent).
 - **Fonts**: the titlebar uses Selawik, else Inter, else Noto Sans, else the system sans-serif. Nothing is bundled.
 - **Inside apps** (opt-in, `--appearance`): a Fluent GTK theme, Win11-style icons, a white Fluent cursor and the
   Selawik UI font. See [Inside apps](#inside-apps).
@@ -437,7 +443,7 @@ mouse and keyboard): `OMARCHY_PATH=/usr/share/omarchy scripts/switcher-dev up`, 
 ends it (`SWITCHER_THEME=omadows-light` for the light palette). The session has a bare Hyprland config, so the Lua keys
 cannot be driven there; see CREDITS.md and the handoff notes for what was and was not proven.
 
-`scripts/make-wallpapers.py` (python3, numpy, ImageMagick) draws the wallpapers again.
+`scripts/make-wallpapers.py` (python3, numpy, ImageMagick) draws the four bloom wallpapers again; the nine AI-generated ones are regenerated from `docs/wallpapers-provenance.md`.
 
 ## Licence
 

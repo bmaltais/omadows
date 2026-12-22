@@ -2,9 +2,11 @@
 
 ## Wallpapers
 
-All four are original: drawn by `scripts/make-wallpapers.py` from nothing but the numbers in that
-file (soft ellipses laid out as petals over a gradient, plus a little noise). Nothing was traced,
-photographed or taken from another work. They are released under the repo's MIT licence.
+Thirteen wallpapers, in two kinds. Both are released under the repo's MIT licence.
+
+**Four "bloom" wallpapers are drawn by code.** `scripts/make-wallpapers.py` makes them from nothing but the numbers
+in that file (soft ellipses laid out as petals over a gradient, plus a little noise). Nothing was traced, photographed
+or taken from another work.
 
 | File | What it is |
 | --- | --- |
@@ -12,6 +14,28 @@ photographed or taken from another work. They are released under the repo's MIT 
 | `themes/omadows/backgrounds/2-bloom-azure.jpg` | Seven petals, right of centre |
 | `themes/omadows-light/backgrounds/1-bloom-day.jpg` | Nine pale petals on white-blue, centred |
 | `themes/omadows-light/backgrounds/2-bloom-sky.jpg` | Seven petals, left of centre |
+
+**Nine are AI-generated** (2026-12-22) by the author with Fugue, the author's own image app, on the author's own
+machine, from the text prompts in [`docs/wallpapers-provenance.md`](docs/wallpapers-provenance.md) (which also gives
+seeds and settings, so they can be regenerated). Model: FLUX.2 Klein 4B (fp8; Apache-2.0, Black Forest Labs), text
+encoder Qwen3-4B (Apache-2.0, Alibaba Cloud), and the FLUX.2 VAE, checked equal to the one in the Apache-2.0 klein
+repo. No FLUX dev or other non-commercial weights, no input picture, no upscaler and no negative prompt were used,
+and no prompt names an artist. They are 1920x1080. The images are released under the repo's MIT licence. Be aware
+that whether copyright subsists in AI-generated images is unsettled in some jurisdictions (in some, a work needs a
+human author); the author gives whatever rights exist, and the Apache-2.0 model licences put no restriction on the
+output that conflicts with this.
+
+| File | What it is |
+| --- | --- |
+| `themes/omadows/backgrounds/3-blue-silk.jpg` | Azure satin ribbons on deep navy |
+| `themes/omadows/backgrounds/4-teal-glass.jpg` | Overlapping teal and cyan glass panes |
+| `themes/omadows/backgrounds/5-violet-aurora.jpg` | Violet and indigo light ribbons on near-black purple |
+| `themes/omadows/backgrounds/6-graphite-satin.jpg` | Charcoal satin folds with a cool rim light |
+| `themes/omadows/backgrounds/7-cyan-ribbons.jpg` | Thin glowing cyan ribbons on midnight blue |
+| `themes/omadows/backgrounds/8-amber-ember.jpg` | One amber silk ribbon on black-brown |
+| `themes/omadows/backgrounds/9-emerald-night.jpg` | Emerald waves and glass on dark green |
+| `themes/omadows-light/backgrounds/3-sky-mist.jpg` | Pale white and sky-blue glass and ribbons |
+| `themes/omadows-light/backgrounds/4-sand-silk.jpg` | Cream and champagne silk folds |
 
 ## Code and ideas
 
