@@ -46,9 +46,27 @@ class Resolve(unittest.TestCase):
     def test_mode_precedence(self):
         self.assertEqual(dc.resolve_source(theme(background="#fafafa"))["mode"], "light")
         self.assertEqual(dc.resolve_source(theme(background="#fafafa", extra='mode = "dark"\n'))["mode"], "dark")
-        self.assertEqual(dc.resolve_source(theme(extra='theme_type = "Light"\n'))["mode"], "light")
+        self.assertEqual(dc.resolve_source(theme(extra='theme_type = "light"\n'))["mode"], "light")
         self.assertEqual(dc.resolve_source(theme(), light_mode_file=True)["mode"], "light")
-        self.assertEqual(dc.resolve_source(theme(extra='mode = "sepia"\n'))["mode"], "dark")  # unknown: auto-detect
+        # Omarchy keeps a mode as written and only "light" is light: no lowercasing, no auto-detect for a word it does not know.
+        self.assertEqual(dc.resolve_source(theme(extra='theme_type = "Light"\n'))["mode"], "dark")
+        self.assertEqual(dc.resolve_source(theme(background="#fafafa", extra='mode = "sepia"\n'))["mode"], "dark")
+
+    def test_accent_falls_back_to_color4_not_blue(self):
+        # omarchy: `accent` falls back to color4, even when `blue` is another colour
+        both = theme(accent="#61afef", ansi=ANSI).replace('accent = "#61afef"\n', "") + 'color4 = "#ff8800"\n'
+        self.assertEqual(dc.resolve_source(both)["accent"], "#ff8800")
+        self.assertEqual(dc.resolve_source(both)["blue"], "#61afef")
+        only_blue = theme(ansi=ANSI).replace('accent = "#61afef"\n', "")
+        self.assertEqual(dc.resolve_source(only_blue)["accent"], "#61afef")
+
+    def test_what_omarchy_tolerates_is_tolerated(self):
+        # an unused key with an 8-digit colour, a repeated key (the last wins), a [header], an inline comment, quotes of both kinds
+        got = dc.resolve_source(theme(extra='selection_background = "#3b425280"\nselection_foreground = "x"\n[more]\naccent = \'#112233\' # mine\n'))
+        self.assertEqual(got["accent"], "#112233")
+        repeated = dc.resolve_source(theme(extra='red = "#aa0000"\n'))
+        self.assertEqual(repeated["red"], "#aa0000")
+        self.assertEqual(dc.parse_colors("a = \nb = '#abcdef'\n[h]\nc d = 1\n"), {"b": "#abcdef", "cd": "1"})
 
     def test_the_old_short_names_and_ansi_slots(self):
         text = 'bg = "#101010"\nfg = "#eeeeee"\ncolor1 = "#d00000"\ncolor2 = "#00d000"\ncolor3 = "#d0d000"\ncolor4 = "#0000d0"\ncolor5 = "#d000d0"\ncolor6 = "#00d0d0"\n'
@@ -69,15 +87,17 @@ class Resolve(unittest.TestCase):
             dc.resolve_source(theme(accent="blue"))
         with self.assertRaisesRegex(dc.SourceError, "red"):
             dc.resolve_source(theme(ansi=ANSI.replace('"#e06c75"', '"#e06"')))
-        with self.assertRaisesRegex(dc.SourceError, "valid TOML"):
-            dc.resolve_source("accent = \n")
+        with self.assertRaisesRegex(dc.SourceError, "accent is missing"):
+            dc.resolve_source("accent = \n")  # an empty value is no value, as for Omarchy
 
     def test_it_agrees_with_omarchys_own_parser(self):
         parser = shutil.which("omarchy-theme-color") or "/usr/share/omarchy/bin/omarchy-theme-color"
         if not Path(parser).is_file():
             self.skipTest("omarchy-theme-color not installed")
         legacy = 'bg = "#101010"\nfg = "#eeeeee"\ncolor1 = "#d00000"\ncolor2 = "#00d000"\ncolor3 = "#d0d000"\ncolor4 = "#0000d0"\ncolor5 = "#d000d0"\ncolor6 = "#00d0d0"\n'
-        for text in (theme(), theme(background="#fafafa", foreground="#202020"), legacy, theme(extra='orange = "#ff8800"\nmuted = "#777777"\n')):
+        for text in (theme(), theme(background="#fafafa", foreground="#202020"), legacy, theme(extra='orange = "#ff8800"\nmuted = "#777777"\n'),
+                     theme(extra='red = "#aa0000"\n[more]\nselection_background = "#3b425280"\n'),
+                     theme(ansi=ANSI).replace('accent = "#61afef"\n', "") + 'color4 = "#ff8800"\n'):
             with tempfile.TemporaryDirectory() as tmp:
                 (Path(tmp) / "colors.toml").write_text(text)
                 out = subprocess.run([parser, "--file", str(Path(tmp) / "colors.toml"), "--all"], capture_output=True, text=True, check=True).stdout
@@ -145,6 +165,21 @@ class Adapt(unittest.TestCase):
         lightened = adapt(theme(accent="#303030"))
         self.assertGreaterEqual(ac.contrast(lightened.palette["accent"], "#202020"), 4.5)
         self.assertLess(ac.to_hsl(lightened.palette["accent"])[1], 0.05)  # still grey
+
+    def test_a_chosen_accent_goes_through_the_same_rules(self):
+        own = adapt(theme())
+        chosen = dc.adapt(dc.resolve_source(theme()), None, "#e5c07b")
+        self.assertNotEqual(chosen.palette["accent"], own.palette["accent"])
+        self.assertTrue(any(r.startswith("accent #e5c07b chosen by you") for r in chosen.rules))
+        self.check_contrast(chosen)
+        dark = dc.adapt(dc.resolve_source(theme()), None, "#101820")  # unreadable on #202020: clamped like any accent
+        self.assertGreaterEqual(ac.contrast(dark.palette["accent"], "#202020"), 4.5)
+        self.assertTrue(any(r.startswith("accent clamped") for r in dark.rules))
+        self.assertEqual(dc.adapt(dc.resolve_source(theme()), None, None).palette, own.palette)
+
+    def test_the_ansi_rule_says_darkened_on_a_light_surface(self):
+        light = adapt(theme(background="#fdf6e3", foreground="#586e75", accent="#268bd2", ansi=ANSI.replace("#e06c75", "#f0e8c0")))
+        self.assertTrue(any(r.startswith("ANSI darkened") and "red #f0e8c0" in r for r in light.rules), light.rules)
 
     def test_dull_ansi_colours_are_lightened_and_the_rest_stay_verbatim(self):
         ansi = ANSI.replace("#e06c75", "#303a60")  # red that vanishes on #202020

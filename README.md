@@ -1,8 +1,10 @@
 # omadows
 
 Windows 11 muscle memory and looks for [Omarchy](https://omarchy.org), for people who are new to Linux.
-It is two ordinary Omarchy themes (dark and light), a set of Windows-style keys, and an install script.
-Nothing of Omarchy's is edited, so `omarchy update` keeps working. Sibling of
+It is a *look*: Windows-style shape, keys and behaviour, with two Omarchy themes of its own (dark and light) and an install
+script, and it can dress any other Omarchy theme (`./dress`, below). Words used throughout: a **theme** is Omarchy's colours and
+wallpapers; the **look** is what Omadows adds on top; a **dressed theme** is another theme rendered for the look
+(`windows-<theme>`). Nothing of Omarchy's is edited, so `omarchy update` keeps working. Sibling of
 [omatosh](https://github.com/bmaltais/omatosh), the macOS-like one.
 
 *Not affiliated with, endorsed by or sponsored by Microsoft. Windows is a trademark of Microsoft.
@@ -36,7 +38,7 @@ omadows uses no Microsoft wallpaper, font, icon, sound or logo; the name only sa
   fetches. See [Win+Tab](#wintab).
 - **Accent from the wallpaper** (a command, `./accent`): the accent colour follows the wallpaper, as Windows' automatic
   accent does. See [Accent](#accent).
-- **Notifications** (with the themes): Omarchy's notification cards in a Windows 11 toast's colours: a Fluent card surface
+- **Notifications** (with the look): Omarchy's notification cards in a Windows 11 toast's colours: a Fluent card surface
   (`#2b2b2b` dark, `#fbfbfb` light), one hairline border, rounded corners, the accent on the timer. See [Notifications](#notifications).
 - **Sounds** (opt-in, `--sounds`): a short sound on each notification, from two CC0 files or your own. They are not
   Windows sounds. See [Notifications](#notifications).
@@ -95,8 +97,8 @@ Omarchy's keys altogether, make an empty file:
 mkdir -p ~/.config/omadows && touch ~/.config/omadows/no-keys
 ```
 
-The keys are loaded by the themes, so switching to another theme brings Omarchy's keys back, and
-uninstalling removes them.
+The keys are loaded by the look's themes (`omadows`, `omadows-light` and dressed ones), so switching to a theme that is not
+one of them brings Omarchy's keys back, and uninstalling removes them.
 
 ## Taskbar
 
@@ -129,14 +131,14 @@ Super+E, Super+V and the like, whose clipboard picker takes the key releases, ne
 used (Omadows adds a transparent, non-consuming twin of Omarchy's move, resize and workspace-scroll binds that only marks
 the hold); or the active window is at another position or size than when Super went down (a backstop for a drag or resize
 whatever bind did it). A bare tap, even with the pointer moved, still opens Start. This
-part is a key, so it comes with the themes (no flag), not with `--taskbar`; the no-keys file turns it off.
+part is a key, so it comes with the look (no flag), not with `--taskbar`; the no-keys file turns it off.
 
 **Who implements the tap.** Newer StartBar versions (with `SuperTap.lua` in the plugin folder) can do the same tap
 themselves, from its `startOnSuperTap` setting (off by default; its `docs/keyboard.md` has the contract). Two taps
 would toggle Start twice, so there is only ever one:
 
 - `startOnSuperTap` is `true` in StartBar's entry of `shell.json`: StartBar's tap. Each time Hyprland loads its config
-  the themes read the setting and then bind neither Super key and listen to no key events or Super+mouse chords for the
+  the look reads the setting and then binds neither Super key and listen to no key events or Super+mouse chords for the
   tap. (Super+D, Show desktop, stays Omadows'.) Anything unclear (no `shell.json`, not JSON, no StartBar entry, a value
   other than `true`) counts as off.
 - Otherwise (setting off or absent, StartBar older than the setting such as 2.0.2, or no StartBar plugin folder
@@ -218,9 +220,9 @@ by hand works only until the next `--topbar` run, which removes it again while `
 
 **Look (no flag).** Omarchy's shell draws notifications itself (its `notifications` plugin; there is no mako or swaync), and
 a theme may replace the `[notifications]` section of the shell's `shell.toml` by shipping `shell.notifications.toml`. Each
-Omadows theme does, so a card gets the Windows 11 toast surface, a 1px hairline border and the theme's text colour; its
+theme of the look does, so a card gets the Windows 11 toast surface, a 1px hairline border and the theme's text colour; its
 timer line (`countdown`) is left out on purpose, so it follows the accent, also one set with [`./accent`](#accent).
-Corners follow Hyprland's rounding, which the themes set to 8px. Switching to another theme brings Omarchy's own cards back.
+Corners follow Hyprland's rounding, which the look sets to 8px. Switching to another theme brings Omarchy's own cards back.
 
 **Not possible without editing Omarchy's files, so not done:** the card's place (Omarchy's are at the top right, below the
 top bar; Windows' are at the bottom right), the slide-in from the right (Omarchy's own scale animation stays), the time on
@@ -246,8 +248,8 @@ plays the sound (without `--app-name` the sender is `omarchy-action`, which is s
 
 `./install.sh --switcher` installs a shell plugin, `io.github.bmaltais.omadows-switcher` (the folder `plugin-switcher/`),
 into `~/.config/omarchy/plugins/` and enables it with `omarchy plugin enable`. Until then Alt+Tab is Omarchy's own
-`cycle_next`, which changes focus and shows nothing. With the plugin, the themes take Alt+Tab and Alt+Shift+Tab for it
-(they load at `omarchy theme set`, so run that again after installing).
+`cycle_next`, which changes focus and shows nothing. With the plugin, the look takes Alt+Tab and Alt+Shift+Tab for it
+(it loads at `omarchy theme set`, so run that again after installing).
 
 **What you see and do.** A card appears in the middle of the monitor you are working on, with one tile per window
 of that monitor, from every workspace: a live picture of the window, its app icon and its title. The card is the theme's
@@ -298,12 +300,12 @@ installed and enabled (a manifest in `~/.config/omarchy/plugins` and an entry in
 is Omarchy's.
 
 **Undo.** `uninstall.sh` disables and removes the plugin (only a folder with the `.omadows` marker; a foreign folder of the
-same name is never touched, and `install.sh --switcher` refuses to start over one). The keys go with the themes.
+same name is never touched, and `install.sh --switcher` refuses to start over one). The keys go with the look.
 
 **Limits.** Clicking a tile (or beside the card) ends the session in the plugin, which tells Hyprland's side at once
 (`o.omadows_switcher_end(SESSION)`), so the arrow keys and Escape are free again right away; if that message is lost,
 they are free again when Alt is let go, or after the 15 s timeout. Windows of other monitors are not listed. The blur
-behind the card needs Hyprland's blur on, as the themes set it.
+behind the card needs Hyprland's blur on, as the look sets it.
 
 ## Win+Tab
 
@@ -317,7 +319,7 @@ the commit) and enables it with `omarchy plugin enable`. Needs `git`.
 **omaview is its own public repo (MIT).** On a machine that cannot read it (or without a network),
 the fetch fails; the extra says so, installs nothing and leaves everything as it was, and the other extras go on.
 
-**Keys.** With the plugin installed and enabled, the themes bind Super+Tab to it (Omarchy's `{ panel = id }` dispatcher, a
+**Keys.** With the plugin installed and enabled, the look binds Super+Tab to it (Omarchy's `{ panel = id }` dispatcher, a
 toggle) and move what Omarchy had on that key, next workspace, to Super+Ctrl+Right, with previous workspace on Super+Ctrl+Left.
 Super+Shift+Tab, Super+Ctrl+Tab and Alt+Tab stay as they are. They load at `omarchy theme set`, so run that again after
 installing. If your own `~/.config/hypr/bindings.lua` names Super+Tab, nothing is taken or moved (a moved key you bound yourself
@@ -326,7 +328,7 @@ enabled, Super+Tab is Omarchy's. With `--taskbar`, StartBar's Task View button a
 
 **Undo.** `./extras off taskview` and `uninstall.sh` put back StartBar's two button keys, disable the plugin and remove it, only
 where the folder has our marker: a foreign folder of that name is never touched, and the install refuses to start over one.
-The keys go with the themes.
+The keys go with the look.
 
 **Move the pin.** Read omaview's new commit, put its hash in `taskview/omaview.conf`, run `scripts/check`.
 `OMADOWS_TASKVIEW_CONF` points at another pins file (a local repository as the URL); the tests use it, with no network.
@@ -347,9 +349,9 @@ them under `~/.local/share`. Nothing is bundled here because they are GPL (or OF
 **When it applies.** Omarchy sets `gtk-theme` and `icon-theme` to Adwaita on every `omarchy theme set`, so a
 setting made once would not last. omadows puts one file in Omarchy's `theme-set` hook folder
 (`~/.config/omarchy/hooks/theme-set.d/omadows-appearance`), which runs after Omarchy's own step. Switching to
-`omadows` or `omadows-light` sets the look (light or dark to match the theme); switching to any other theme puts
-your own cursor and font back, and Omarchy puts its Adwaita values back itself. If an Omadows theme is already
-active, `install.sh --appearance` applies it at once; otherwise it applies when you switch.
+`omadows`, `omadows-light` or a dressed theme sets the look (light or dark to match the theme); switching to any other theme puts
+your own cursor and font back, and Omarchy puts its Adwaita values back itself. If the look is already on (an Omadows or a dressed
+theme is active), `install.sh --appearance` applies it at once; otherwise it applies when you switch.
 
 **Undo.** `install.sh --appearance` records your value of each setting the first time (in
 `~/.local/state/omadows/appearance/`). `uninstall.sh` puts those exact values back, but only where the current value
@@ -371,7 +373,7 @@ leaving it out keeps the icon set you chose with `omarchy icons`. A skipped part
 (or `omarchy theme set`) gives that part back to your own value, where it is still an omadows one; remove it and the
 next switch applies it again. The downloads stay on disk either way.
 
-**Cursor after leaving an Omadows theme.** Omarchy does not touch the cursor on a theme switch, and neither does the
+**Cursor after leaving the look.** Omarchy does not touch the cursor on a theme switch, and neither does the
 GTK settings file or `~/.icons/default` (omadows writes neither). Two things carry it: gsettings `cursor-theme` and
 Hyprland's own cursor, which the hook sets and puts back (`hyprctl setcursor`), and `XCURSOR_THEME` in Hyprland's
 environment, which the theme's Lua sets at its load so that a login into the theme keeps the cursor. A reload never unsets
@@ -405,8 +407,8 @@ are. To restyle one, put your own `NAME.svg` into `~/.config/omarchy/icons/<set>
 
 ## Accent
 
-Windows can take its accent colour from the wallpaper. `./accent` (in the clone, next to `./extras`) does it for the two
-Omadows themes:
+Windows can take its accent colour from the wallpaper. `./accent` (in the clone, next to `./extras`) does it for the look's
+two themes and for every dressed theme:
 
 ```bash
 ./accent --from-wallpaper           # the dominant vibrant colour of the current wallpaper
@@ -430,16 +432,22 @@ moved until the theme's brightest text reaches 7:1 on it. The numbers are printe
 
 **What it writes.** Only the accent and selection of the installed `omadows` and `omadows-light` folders (and only
 folders with the `.omadows` marker): `colors.toml`, the focus border in `hyprland.lua`, and the selection colour in
-`foot.ini` and `ghostty.conf`, because the themes carry those as fixed values. Files are replaced atomically; a theme
+`foot.ini` and `ghostty.conf`, because those themes carry them as fixed values. Files are replaced atomically; a theme
 whose files do not look as expected is left alone whole. The shipped values are recorded once in
 `~/.local/state/omadows/accent.json`; `--reset` puts back those exact values (a file you edited since is left as it is).
 A reinstall (`./install.sh`, or omalook) writes the recorded colour into the new theme files, so the accent stays until
 you `--reset`. `./uninstall.sh` forgets it.
 
-**Showing it.** When an Omadows theme is the active one it runs `omarchy-theme-refresh` (`omarchy theme refresh`), which
+**Dressed themes.** A dressed theme has no fixed slots to edit: `./accent` dresses it again with the colour (the same as
+`./dress THEME --accent COLOR`), so the colour goes through the dress contrast rules like the theme's own accent. The colour
+is kept in the folder's `.dressed` file, so a plain `./dress THEME` later keeps it; `./accent --reset` dresses the themes
+that have one again with their own accent. A dressed theme whose source theme is gone is not touched, and the output says so.
+`./accent --status` lists dressed themes too. A forced `--light` or `--dark` survives the accent.
+
+**Showing it.** When a theme of the look (its own or a dressed one) is the active one it runs `omarchy-theme-refresh` (`omarchy theme refresh`), which
 re-renders the current theme from its folder without choosing another wallpaper (Omarchy's refresh sets
 `OMARCHY_THEME_SKIP_BACKGROUND`; the command compares the wallpaper link before and after and warns if it ever changes).
-With another theme active the files are written and the accent shows the next time you run `omarchy theme set omadows`.
+With another theme active the files are written and the accent shows the next time you run `omarchy theme set omadows` (or the dressed theme).
 `--no-refresh` only writes.
 
 **What follows the accent.** What Omarchy themes from its colours: terminals (selection), Hyprland's focus border, the
@@ -451,8 +459,7 @@ changes when you run the command, not when you pick a wallpaper. A watcher on th
 
 ## Dress any Omarchy theme (experimental)
 
-Words used here: a **theme** is an Omarchy theme (colours and wallpapers; Omarchy's word). The **look** is what Omadows
-adds on top (Windows shape, keys, titlebars). A **dressed theme** is an Omarchy theme rendered for the look:
+A **dressed theme** is an Omarchy theme (colours and wallpapers) rendered for the Windows look (shape, keys, titlebars):
 `windows-<theme>`. `./dress` makes one from any theme you have installed, for example from the marketplace
 ([themes.omarchy.org](https://themes.omarchy.org/)):
 
@@ -460,8 +467,11 @@ adds on top (Windows shape, keys, titlebars). A **dressed theme** is an Omarchy 
 omarchy theme install https://github.com/bjarneo/omarchy-frost-theme   # or any theme you already have
 ./dress frost                 # writes ~/.config/omarchy/themes/windows-frost; switches nothing
 omarchy theme set windows-frost
-./dress frost --light         # the light Fluent surfaces whatever the theme's mode (--dark likewise)
+./dress frost --light         # the light Fluent surfaces whatever the theme's mode (--dark likewise); not kept next time
+./dress frost --accent '#e0457b'   # your accent instead of the theme's, through the same rules; kept next time
+./dress frost --accent theme  # the theme's own accent again
 ./dress --list                # dressed themes, with a note when the source changed, went away or lost a wallpaper
+./dress --refresh-modules    # new omadows*.lua into every dressed theme (install.sh does it)
 ./dress --remove frost        # deletes windows-frost, and only a folder this command made; never the active theme
 ```
 
@@ -473,9 +483,12 @@ its hue, with a capped selection saturation; a grey accent is kept when it reads
 every rule that fired; `.dressed` in the folder records them, with the source theme, its git commit and the date.
 `colors.toml` is written from the parsed colours, never copied, because the shell, StartBar's `theme` colour scheme, the
 terminals and the app templates all read it. The look's `hyprland.lua`, `foot.ini`, `ghostty.conf` and Lua modules are
-written beside it, and the `.omadows` marker, so the appearance hook treats it as an Omadows theme (`./uninstall.sh`
-removes dressed themes too). `./accent` and omalook still go by the repo's own theme names: `./accent` does not recolour a
-dressed theme (re-dress it instead), and omalook does not yet know dressed themes. The colour rules are in `colour/dress_colour.py`, the files in
+written beside it, and the `.omadows` marker, so the appearance hook treats it as a theme of the look (`./uninstall.sh`
+removes dressed themes too). `./accent` dresses them again with its colour (see [Accent](#accent)); omalook does not yet know
+dressed themes. A dressed theme carries its own copy of the look's Lua modules: `./install.sh` and `./dress --refresh-modules`
+bring them up to date, and `./dress --list` flags a stale copy. A `colors.toml` is read the way Omarchy reads it (line by line:
+a repeated key, an unused key with an odd colour, a `[header]` are fine; `mode` is light only when it says exactly `light`;
+`accent` falls back to `color4`). The colour rules are in `colour/dress_colour.py`, the files in
 `colour/dress_files.py`; a test renders the shipped themes' terminal and Hyprland files from their palettes with the same code.
 
 **Licences: links only.** The wallpapers, intro and loop clips (`backgrounds/`, with its `intros/` and `loops/`) and the
@@ -485,7 +498,18 @@ a symlink in the source is skipped and named, never followed. So the dressed the
 and the wallpapers break (`./dress --list` says so). Nothing else of the source is carried: no Lua, no `shell.toml`, no
 terminal or app files, which could fight the look. It refuses a theme that is not installed, a `colors.toml` it cannot read
 (it names the key), a name with a path in it, an Omadows theme, and a `windows-<theme>` folder it did not make. It never runs
-`omarchy theme set`. Run it again after `omarchy theme update` to follow the source.
+`omarchy theme set`. Run it again after `omarchy theme update` to follow the source. A crash can leave a `.windows-<theme>.*`
+temporary folder, which Omarchy's list would show; the next run removes ones older than ten minutes.
+
+**Keep the look when you pick a theme: `redress` (opt-in, off by default).** Picking a plain theme in Omarchy's picker while
+the look is on drops the look, because that theme has no Lua of ours. `./extras on redress` (or `./install.sh --redress`)
+installs a `theme-set` hook, `~/.config/omarchy/hooks/theme-set.d/omadows-redress`: when the theme just set is plain (not
+`omadows*`, not `windows-*`, no marker of a look) and the theme before it was the Windows look's (it carries the `.omadows`
+marker), the hook runs `./dress THEME` and sets `windows-THEME`. That costs a second theme switch. The switch fires the hook
+again; `windows-THEME` has the marker, so it does nothing more. A theme that cannot be dressed stays as picked, and the look
+counts as still on. To leave the look for a plain theme, use `omalook set stock` (it turns the extra off first) or
+`./extras off redress`. It has no `no-keys`-style file: turning the extra off is the opt-out. Not verified on a real desktop:
+the nested `omarchy theme set` from inside the hook (Omarchy's source says a hook may switch the theme), and the second transition.
 
 **Verified on a real desktop** (2026-12-22, `windows-frost`): `omarchy theme set` applies it and back; the Fluent surfaces,
 the 1 px accent border, rounded corners, Windows titlebar and Ghostty colours show; the source's wallpapers come through the links.
@@ -499,7 +523,7 @@ The flags are the same extras that `./extras` turns on and off one by one, witho
 folders:
 
 ```bash
-./extras on floating taskbar      # or: appearance, topbar, switcher, taskview, sounds, all
+./extras on floating taskbar      # or: appearance, topbar, switcher, taskview, sounds, redress, all
 ./extras off taskbar              # each puts its own earlier values back (omalook remembers your tweaks per look, see Taskbar)
 ./extras keys [NAME...]           # the StartBar keys the named extras set, as JSON (omalook reads it)
 ./extras status                   # one line per extra: "NAME off", "NAME on ours" or "NAME on"
@@ -510,7 +534,7 @@ folders:
 plugin folder, the hook), so turning it off puts that value back. `NAME on` is the one case where an extra is on with no
 such record: your own floating layout, which is not ours to change. `omalook` reads both.
 
-`./install.sh --files-only` installs just the theme folders (and, when an Omadows theme is the active one and its files
+`./install.sh --files-only` installs just the theme folders (and, when a theme of the look is the active one and its files
 changed, prints `Run: omarchy theme set NAME`: Omarchy takes backgrounds and colours from a rendered copy of the active
 theme, which only `omarchy theme set` refreshes; omadows never runs that for you). `omalook` uses these two to switch the whole look in one
 step. Turning `appearance` off keeps the downloaded GTK theme, icons, cursor and font on disk, so turning it on again
@@ -527,7 +551,7 @@ theme in use also moves to its next wallpaper.)
 ./uninstall.sh
 ```
 
-If an Omadows theme is active it first switches back to the theme you had when you installed, then removes the
+If the look is on it first switches back to the theme you had when you installed, then removes the
 Omadows folders and nothing else. If switching back fails it says so and removes nothing.
 
 ## How it works
@@ -553,7 +577,7 @@ the theme), but never switched on or off by omadows. `lua/omadows_keys.lua` hold
 `scripts/check` runs in a few seconds and needs no compositor: Lua syntax, unit tests of both Lua modules against
 a mock of Hyprland, palette and contrast checks, the accent colour logic on small ImageMagick pictures (`tests/accent_test.py`) and `./accent` in scratch homes with a stub refresh, `./dress` (its colour rules in `tests/dress_test.py`; the command in scratch homes on fixture themes: odd palettes, refusals, a symlinked wallpaper, source Lua that must not be carried, idempotence), wallpaper sizes, the terminal files against Omarchy's own
 templates, and install / reinstall / refuse-foreign / uninstall in scratch homes, `--appearance` included (fake
-pinned archives, a stub `gsettings`, `curl` and `hyprctl`; no network) and `--taskbar` and `--topbar` (a fixture `shell.json`) and `--switcher` (stub `omarchy` and `omarchy-shell`), `--sounds` (a stub `systemctl`, then the listener on a private session bus with stub players: no real bus, no sound), the toast file rendered by Omarchy's own template step, the Alt+Tab keys against the mock
+pinned archives, a stub `gsettings`, `curl` and `hyprctl`; no network) and `--taskbar` and `--topbar` (a fixture `shell.json`) and `--switcher` (stub `omarchy` and `omarchy-shell`), `--redress` (the hook driven as Omarchy runs it, stub `omarchy-theme-set`, real `./dress`), `--sounds` (a stub `systemctl`, then the listener on a private session bus with stub players: no real bus, no sound), the toast file rendered by Omarchy's own template step, the Alt+Tab keys against the mock
 and the switcher's logic under Node (`tests/switcher_model.test.js`). It never touches your real `~/.config`,
 `~/.local` or settings. What it cannot show is how the result looks on a real desktop, or that a tap of Super fires the Start menu there.
 

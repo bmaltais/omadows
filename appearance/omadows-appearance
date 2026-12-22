@@ -2,8 +2,9 @@
 # omadows-appearance
 # The look inside apps: a Fluent GTK theme, Win11 icons, a Fluent cursor, the Selawik UI font. One file,
 # four jobs, picked by the first argument:
-#   omadows-appearance THEME          Omarchy's theme-set hook (the installed copy of this file). An Omadows
-#                                     theme: apply the look. Any other theme: put the user's own values back.
+#   omadows-appearance THEME          Omarchy's theme-set hook (the installed copy of this file). A theme of the
+#                                     look (an Omadows theme or a dressed one, by its marker): apply the look. Any other
+#                                     theme: put the user's own values back.
 #   omadows-appearance --install-assets CONF   fetch (pinned, sha256-checked) and install the assets
 #   omadows-appearance --record                remember the user's own values (once), before anything is changed
 #   omadows-appearance --restore               put the user's own values back, where Omadows' are still set
@@ -13,7 +14,7 @@
 #
 # Why a hook: `omarchy theme set` rewrites gtk-theme and icon-theme (Adwaita) and the Qt icon theme on every
 # switch, and runs theme-set hooks after that. A hook is the one place that wins, and the one place that
-# knows when the user leaves an Omadows theme.
+# knows when the user leaves the look.
 # A value is only ever put back if it still is one of Omadows' own, so a change you made since stays.
 # Parts you do not want: ~/.config/omadows/appearance-skip, words from: gtk icons cursor font (like no-keys, it is yours).
 set -u

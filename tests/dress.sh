@@ -243,5 +243,62 @@ echo 1111111111111111111111111111111111111111 >"$themes/cloned/.git/refs/heads/m
 run --list | grep -q 'windows-cloned.*source updated' || fail "list: an updated source is not reported"
 [[ ! -e $home/omarchy-calls ]] || fail "dress called Omarchy: $(cat "$home/omarchy-calls")"
 
+# ---- --accent: yours, through the same rules, kept by a plain dress, given up by --accent theme
+new_home f
+mk dusk "#1e222a" "#abb2bf" "#61afef"
+own=$(run dusk >/dev/null && value windows-dusk accent)
+info() { python3 -I -c 'import json,sys; print(json.load(open(sys.argv[1])).get(sys.argv[2], "-"))' "$themes/windows-dusk/.dressed" "$1"; }
+{ run dusk --accent '#E5C07B' >"$scratch/out" 2>&1 && grep -q 'chosen by you' "$scratch/out"; } || fail "--accent: failed or the rule is not reported"
+[[ $(value windows-dusk accent) != "$own" && $(info accent) == "#e5c07b" ]] || fail "--accent: not applied or not recorded: $(info accent)"
+python3 -I -c '
+import sys; sys.path.insert(0, sys.argv[1] + "/colour")
+import accent_colour as ac
+assert ac.contrast(sys.argv[2], "#202020") >= 4.5' "$root" "$(value windows-dusk accent)" || fail "--accent: the accent does not read on the surface"
+kept=$(value windows-dusk accent)
+run dusk >/dev/null 2>&1
+{ [[ $(value windows-dusk accent) == "$kept" && $(info accent) == "#e5c07b" ]]; } || fail "a plain dress did not keep the accent"
+run --list | grep -q 'windows-dusk.*your accent #e5c07b' || fail "list: the accent is not shown"
+run dusk --light >/dev/null 2>&1
+[[ $(info forcedMode) == light && $(info accent) == "#e5c07b" ]] || fail "--light: forcedMode not recorded, or the accent lost"
+run dusk --accent theme >/dev/null 2>&1
+[[ $(info accent) == "-" && $(value windows-dusk accent) == "$own" ]] || fail "--accent theme: the accent is still recorded or not the theme's own"
+run dusk >/dev/null 2>&1
+[[ $(info forcedMode) == "-" ]] || fail "a plain dress kept a forced mode (it follows the theme)"
+for bad in "red" "#12345" "#gggggg" ""; do
+  run dusk --accent "$bad" >/dev/null 2>&1 && fail "--accent '$bad' was accepted"
+done
+run --list --accent '#112233' >/dev/null 2>&1 && fail "--list with --accent was accepted"
+
+# ---- what Omarchy tolerates: a repeated key, an 8-digit colour in a key dress does not read, a mode written "Light"
+new_home g
+mk loose "#1e222a" "#abb2bf" "#61afef" $'selection_background = "#3b425280"\nred = "#e06c70"\nmode = "Light"'
+run loose >"$scratch/out" 2>&1 || fail "a theme Omarchy accepts was refused: $(cat "$scratch/out")"
+grep -q 'mode = "dark"' "$themes/windows-loose/colors.toml" || fail "mode \"Light\" was read as light (Omarchy does not)"
+[[ $(value windows-loose red) == "#e06c70" ]] || fail "a repeated key: the last one did not win"
+
+# ---- a crash leaves .windows-X.* folders: the next run removes the old ones, not a fresh one
+new_home h
+mk dusk "#1e222a" "#abb2bf" "#61afef"
+mkdir -p "$themes/.windows-dusk.crashed" "$themes/.windows-other.old.77" "$themes/.windows-fresh.abc"
+touch -d '2 hours ago' "$themes/.windows-dusk.crashed" "$themes/.windows-other.old.77"
+run dusk >/dev/null 2>&1 || fail "dress with leftovers failed"
+{ [[ ! -e $themes/.windows-dusk.crashed && ! -e $themes/.windows-other.old.77 ]]; } || fail "a stale temporary folder was left"
+[[ -d $themes/.windows-fresh.abc ]] || fail "a fresh temporary folder (maybe a run in progress) was removed"
+run --list | grep -q 'fresh' && fail "list: a temporary folder is listed as a dressed theme"
+
+# ---- the Lua modules of a dressed theme: flagged when old, refreshed on request (install.sh does)
+new_home i
+mk dusk "#1e222a" "#abb2bf" "#61afef"
+run dusk >/dev/null 2>&1
+run --list | grep -q 'out of date' && fail "list: fresh modules flagged"
+echo '-- old' >>"$themes/windows-dusk/omadows_keys.lua"
+rm "$themes/windows-dusk/omadows_switcher.lua"
+run --list | grep -q 'omadows\*.lua out of date' || fail "list: stale modules not flagged"
+run --refresh-modules >"$scratch/out" 2>&1 || fail "--refresh-modules failed"
+for m in omadows.lua omadows_keys.lua omadows_switcher.lua; do cmp -s "$root/lua/$m" "$themes/windows-dusk/$m" || fail "--refresh-modules: $m is not current"; done
+grep -q 'omadows_keys.lua brought up to date' "$scratch/out" || fail "--refresh-modules: not reported"
+run --refresh-modules | grep -q 'every dressed theme has the current modules' || fail "--refresh-modules twice: nothing to do not said"
+[[ $(info accent) == "-" ]] && [[ -f $themes/windows-dusk/colors.toml ]] || fail "--refresh-modules touched more than the modules"
+
 ((failed == 0)) && echo "dress: ok"
 exit "$failed"

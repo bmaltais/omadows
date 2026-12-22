@@ -1,13 +1,15 @@
 #!/bin/bash
 # The opt-in extras of the Omadows look, one name each, turned on and off on their own:
 #   floating    new windows float (Windows-style titlebars, drag, snap); the earlier workspace layout comes back on off
-#   appearance  a Fluent GTK theme, Win11 icons, a Fluent cursor and the Selawik font, applied while an Omadows theme is active
+#   appearance  a Fluent GTK theme, Win11 icons, a Fluent cursor and the Selawik font, applied while the look is on (an Omadows theme or a dressed one is active)
 #               (parts you do not want: words gtk icons cursor font in ~/.config/omadows/appearance-skip)
 #   taskbar     StartBar set up like the Windows 11 taskbar
 #   taskview    the Win+Tab Task View: the shell plugin omaview (its own repo), fetched at a pinned commit (taskview/omaview.conf)
 #   topbar      Omarchy's top bar without the network, bluetooth, audio and tray icons that StartBar's Quick Settings and tray overflow show
 #   switcher    the Alt+Tab window switcher (plugin-switcher/, a shell plugin)
 #   sounds      a short CC0 sound for each notification (a user service, sounds/omadows-sounds); Omarchy plays none itself
+#   redress     (opt-in, never on by default) a theme-set hook: a plain theme picked in Omarchy's picker while the Windows look is
+#               on is dressed (./dress) and windows-THEME is set instead (redress/omadows-redress)
 # Usage: extras on [--refresh] NAME...|all     turn on; --refresh fetches the appearance assets again (install.sh does)
 #        extras off NAME...|all                turn off, and put the earlier values back; the themes stay
 #        extras status [NAME...]               one line per extra: "NAME off", "NAME on" (on, with no record of ours:
@@ -17,7 +19,7 @@
 #                                              tweaks of those keys per look (its README, "Your tweaks are remembered per look")
 #        extras previous-theme                 the theme install.sh recorded as the one to go back to (nothing if none)
 #        extras check NAME...                  refuse (exit 1) when a folder of ours belongs to somebody else; changes nothing
-# install.sh --floating|--appearance|--taskview|--taskbar|--topbar|--switcher|--sounds call `extras on`, uninstall.sh calls `extras off all`, and
+# install.sh --floating|--appearance|--taskview|--taskbar|--topbar|--switcher|--sounds|--redress call `extras on`, uninstall.sh calls `extras off all`, and
 # omalook calls both. Each extra keeps its own record of the earlier values in ~/.local/state/omadows, once.
 set -eu
 
@@ -25,7 +27,7 @@ here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 state=${XDG_STATE_HOME:-$HOME/.local/state}/omadows
 marker=.omadows
 # taskview before taskbar: the taskbar preset adds StartBar's Task View button only once omaview is installed and enabled.
-all=(appearance floating taskview taskbar topbar switcher sounds)
+all=(appearance floating taskview taskbar topbar switcher sounds redress)
 switcher_id=io.github.bmaltais.omadows-switcher
 switcher_dest=$HOME/.config/omarchy/plugins/$switcher_id
 taskview_id=io.github.bmaltais.omaview
@@ -35,6 +37,8 @@ hook=$HOME/.config/omarchy/hooks/theme-set.d/omadows-appearance
 sounds_dest=${XDG_DATA_HOME:-$HOME/.local/share}/omadows/sounds
 sounds_unit=${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user/omadows-sounds.service
 appearance=$here/appearance/omadows-appearance
+redress=$here/redress/omadows-redress
+redress_hook=$HOME/.config/omarchy/hooks/theme-set.d/omadows-redress
 
 usage() {
   echo "usage: extras on [--refresh] NAME...|all | off NAME...|all | status [NAME...] | check NAME... | keys [NAME...] | previous-theme" >&2
@@ -246,6 +250,38 @@ sounds_off() {
   fi
 }
 
+# ---------------------------------------------------------------- redress
+# The hook file is a small wrapper that runs redress/omadows-redress of this checkout (so a git pull updates the logic), and does
+# nothing when the checkout is gone. It is ours when its second line is the marker.
+redress_check() { [[ ! -e $redress_hook ]] || grep -qx '# omadows-redress' "$redress_hook" || refuse "$redress_hook" hook; }
+redress_status() { [[ -f $redress_hook ]] && grep -qx '# omadows-redress' "$redress_hook" && echo ours; }
+redress_on() {
+  redress_check
+  mkdir -p "$(dirname "$redress_hook")"
+  {
+    cat <<'HOOK'
+#!/bin/bash
+# omadows-redress
+# Installed by omadows extras on redress; extras off redress or uninstall.sh removes it.
+HOOK
+    printf 'script=%q\n' "$redress"
+    cat <<'HOOK'
+[[ -x $script ]] || exit 0
+exec "$script" "$@"
+HOOK
+  } >"$redress_hook"
+  "$redress" --record
+  echo "installed the redress hook: a plain theme picked while the Windows look is on is dressed, and windows-THEME is set instead"
+}
+redress_off() {
+  # A hook that is not ours stays.
+  "$redress" --forget
+  if [[ -f $redress_hook ]] && grep -qx '# omadows-redress' "$redress_hook"; then
+    rm -f "$redress_hook"
+    echo "removed $redress_hook"
+  fi
+}
+
 # ---------------------------------------------------------------- appearance
 appearance_check() {
   # The hook file is Omarchy's way to run something after a theme switch. One that is not ours stays.
@@ -267,7 +303,7 @@ appearance_on() {
   if [[ -n $active && -f $dest/$active/$marker ]]; then
     bash "$hook" "$active" && echo "applied the look for $active"
   else
-    echo "The look is applied when you switch to an Omadows theme."
+    echo "The look is applied when you switch to a theme of the look."
   fi
 }
 appearance_off() {

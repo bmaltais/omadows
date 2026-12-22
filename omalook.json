@@ -52,6 +52,11 @@
         "name": "switcher",
         "description": "Windows-style Alt+Tab window switcher plugin",
         "default": true
+      },
+      {
+        "name": "redress",
+        "description": "keep the Windows look when you pick a plain theme in Omarchy's picker: it is dressed (./dress) and windows-THEME is set (a theme-set hook; opt in)",
+        "default": false
       }
     ]
   }

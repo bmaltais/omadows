@@ -138,6 +138,67 @@ run '#cc3311' --no-refresh >"$scratch/out" 2>&1 && fail "layout change: exit 0"
 [[ $(sums) == "$before" ]] || fail "layout change: files written"
 grep -q 'not touching' "$scratch/out" || fail "layout change: no message"
 
+# ---- dressed themes: ./accent dresses them again with the colour, and never edits slots in them
+dressrun() { env -i PATH="$scratch/bin:/usr/bin:/usr/sbin" HOME="$home" OMARCHY_PATH="$scratch/none" OMARCHY_PACKAGED_THEMES_PATH="$scratch/none" SOURCE_DATE_EPOCH=1800000000 LANG=C.UTF-8 "$root/dress" "$@"; }
+mktheme() { # mktheme NAME BACKGROUND FOREGROUND ACCENT
+  mkdir -p "$themes/$1"
+  printf 'background = "%s"\nforeground = "%s"\naccent = "%s"\nred = "#e06c75"\nyellow = "#e5c07b"\ngreen = "#98c379"\ncyan = "#56b6c2"\nblue = "#61afef"\nmagenta = "#c678dd"\n' "$2" "$3" "$4" >"$themes/$1/colors.toml"
+}
+dressed_accent() { python3 -I -c 'import json,sys; print(json.load(open(sys.argv[1])).get("accent", "-"))' "$themes/$1/.dressed"; }
+tree() { (cd "$1" && { find . -type f -print0 | sort -z | xargs -0 -r sha256sum; find . -type l -printf '%p -> %l\n' | sort; } | sha256sum); }
+new_home e
+mktheme dusk "#1e222a" "#abb2bf" "#61afef"
+mktheme vanished "#1e222a" "#abb2bf" "#61afef"
+{ dressrun dusk && dressrun vanished; } >/dev/null 2>&1 || fail "dressed: could not dress the fixtures"
+rm -rf "$themes/vanished"
+own=$(accent_of windows-dusk)
+gone_before=$(tree "$themes/windows-vanished")
+echo windows-dusk >"$cur/theme.name"
+: >"$home/calls"
+run '#cc3311' >"$scratch/out" 2>&1 || fail "dressed: accent COLOR failed: $(cat "$scratch/out")"
+a=$(accent_of windows-dusk)
+[[ $a != "$own" && $(dressed_accent windows-dusk) == "#cc3311" ]] || fail "dressed: the accent was not applied or not recorded ($a, $(dressed_accent windows-dusk))"
+grep -q "focus = \"rgba(${a#\#}ff)\"" "$themes/windows-dusk/hyprland.lua" || fail "dressed: the focus border is not the accent $a"
+python3 -I -c '
+import sys; sys.path.insert(0, sys.argv[1] + "/colour")
+import accent_colour as ac
+assert ac.contrast(sys.argv[2], "#202020") >= 4.5, sys.argv[2]' "$root" "$a" || fail "dressed: the accent does not read on the Fluent surface"
+grep -q 'windows-vanished.*source theme vanished is gone' "$scratch/out" || fail "dressed: a gone source is not said"
+[[ $(tree "$themes/windows-vanished") == "$gone_before" ]] || fail "dressed: a theme whose source is gone was touched"
+[[ $(grep -c . "$home/calls") == 1 ]] || fail "dressed: Omarchy not refreshed once with the dressed theme active"
+! grep -q 'windows-' "$state/accent.json" || fail "dressed: slots were recorded for a dressed theme"
+# ./dress keeps the accent; --accent theme gives it up
+dressrun dusk >/dev/null 2>&1
+[[ $(accent_of windows-dusk) == "$a" && $(dressed_accent windows-dusk) == "#cc3311" ]] || fail "dressed: a plain dress lost the accent"
+run --status >"$scratch/out" 2>&1
+grep -q 'windows-dusk.*yours: #cc3311' "$scratch/out" || fail "dressed: status does not show the accent: $(cat "$scratch/out")"
+grep -q 'windows-vanished.*is gone' "$scratch/out" || fail "dressed: status does not say the source is gone"
+dressrun dusk --accent theme >/dev/null 2>&1
+[[ $(accent_of windows-dusk) == "$own" && $(dressed_accent windows-dusk) == "-" ]] || fail "dressed: --accent theme did not go back"
+# a forced mode survives the accent; reset goes back to the theme's own accent and only touches themes that have one
+dressrun dusk --light >/dev/null 2>&1
+run '#cc3311' --no-refresh >/dev/null 2>&1
+grep -q 'mode = "light"' "$themes/windows-dusk/colors.toml" || fail "dressed: the forced mode was lost by accent"
+: >"$home/calls"
+run --reset >"$scratch/out" 2>&1 || fail "dressed: reset failed: $(cat "$scratch/out")"
+[[ $(dressed_accent windows-dusk) == "-" ]] || fail "dressed: reset kept the accent"
+grep -q 'mode = "light"' "$themes/windows-dusk/colors.toml" || fail "dressed: reset lost the forced mode"
+[[ $(grep -c . "$home/calls") == 1 ]] || fail "dressed: reset did not refresh once"
+run --reset 2>&1 | grep -q 'Nothing to reset' || fail "dressed: a second reset found something"
+# the look's own themes were never edited by all this
+diff <(sums | grep -v "windows-\|\./dusk/") <(echo "$pristine") >"$scratch/diff" || fail "dressed: the shipped themes changed: $(head -5 "$scratch/diff")"
+# a source that no longer parses: said, exit 1, that dressed theme as it was
+printf 'accent = "#zzzzzz"\nbackground = "#1e222a"\n' >"$themes/dusk/colors.toml"
+before_dusk=$(tree "$themes/windows-dusk")
+run '#cc3311' --no-refresh >"$scratch/out" 2>&1 && fail "dressed: a broken source gave exit 0"
+grep -q 'windows-dusk: not dressed again' "$scratch/out" || fail "dressed: a broken source is not said"
+[[ $(tree "$themes/windows-dusk") == "$before_dusk" ]] || fail "dressed: a failed re-dress changed the folder"
+# dressed themes alone are enough: no theme of the look's own installed
+rm -rf "$themes/omadows" "$themes/omadows-light"
+mktheme dusk "#1e222a" "#abb2bf" "#61afef"
+run '#cc3311' --no-refresh >/dev/null 2>&1 || fail "dressed: not accepted with only dressed themes installed"
+[[ $(dressed_accent windows-dusk) == "#cc3311" ]] || fail "dressed: only-dressed: accent not applied"
+
 # ---- uninstall forgets the record
 new_home d
 run '#cc3311' --no-refresh >/dev/null 2>&1

@@ -1,0 +1,69 @@
+#!/bin/bash
+# omadows-redress
+# The logic of the opt-in extra "redress" (./extras on redress): Omarchy's theme-set hook that keeps the Windows look when you
+# pick a theme from Omarchy's own picker. Without it, picking a plain theme while the look is on drops the look.
+#   omadows-redress THEME     the hook: THEME was just set. A plain theme (not omadows*, not windows-*, no marker of a look)
+#                             that was picked while the Windows look was on is dressed (./dress THEME) and windows-THEME is set.
+#   omadows-redress --record  remember the active theme as the one before the next switch (the extra does, when it is turned on)
+#   omadows-redress --forget  drop what --record and the hook remembered
+#
+# How it knows the look was on: the hook runs after every switch, so it keeps the name of the last theme set
+# (~/.local/state/omadows/redress-previous). The look was on when that theme carries the .omadows marker, which the look's
+# own themes and every dressed theme do. Omarchy has already moved on by then, so nothing else can tell.
+# The switch to windows-THEME runs this hook again: that theme carries the marker, so it only notes it and does nothing
+# else (and OMADOWS_REDRESS stops a nested run in any case). A theme that cannot be dressed stays as it is, and the look
+# counts as still on, so the next plain theme is tried again. omalook's `set stock` turns the extra off before it switches,
+# so leaving the look that way is not undone.
+set -u
+
+here=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
+themes=$HOME/.config/omarchy/themes
+state=${XDG_STATE_HOME:-$HOME/.local/state}/omadows
+previous_file=$state/redress-previous
+
+say() { echo "omadows-redress: $*" >&2; }
+
+ours() { [[ -f $themes/$1/.omadows ]]; } # a theme of the look: its own, or a dressed one
+
+# plain: not ours and not another look's, by name and by marker
+plain() {
+  case $1 in omadows* | windows-*) return 1 ;; esac
+  [[ ! -e $themes/$1/.omadows && ! -e $themes/$1/.omatosh && ! -e $themes/$1/.dressed ]]
+}
+
+remember() { mkdir -p "$state" && printf '%s\n' "$1" >"$previous_file"; }
+
+case ${1:-} in
+  --record)
+    active=$(cat "$HOME/.local/state/omarchy/current/theme.name" 2>/dev/null || true)
+    [[ -n $active ]] && remember "$active"
+    exit 0
+    ;;
+  --forget)
+    rm -f "$previous_file"
+    exit 0
+    ;;
+  "" | --*)
+    echo "usage: omadows-redress THEME | --record | --forget" >&2
+    exit 1
+    ;;
+esac
+
+new=$1
+[[ -z ${OMADOWS_REDRESS:-} ]] || exit 0
+previous=$(cat "$previous_file" 2>/dev/null || true)
+
+if ! plain "$new" || [[ -z $previous ]] || ! ours "$previous"; then
+  remember "$new"
+  exit 0
+fi
+
+# The look was on and a plain theme was picked: dress it, then switch to the dressed one.
+if ! "$here/dress" "$new" >&2; then
+  say "could not dress $new; it stays as it is"
+  exit 0
+fi
+remember "windows-$new"
+say "$new dressed as windows-$new; switching to it"
+OMADOWS_REDRESS=1 omarchy-theme-set "windows-$new" >&2 || say "could not set windows-$new; run: omarchy theme set windows-$new"
+exit 0

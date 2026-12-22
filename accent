@@ -1,18 +1,26 @@
 #!/usr/bin/env python3
-"""omadows accent: make the Omadows accent colour follow the wallpaper (or a colour you give), like Windows' automatic accent.
+"""omadows accent: make the accent colour of the Windows look follow the wallpaper (or a colour you give), like Windows' automatic accent.
 
   accent --from-wallpaper [FILE]   the dominant vibrant colour of FILE, default the current wallpaper
   accent COLOR                     a #rrggbb colour
-  accent --reset                   the shipped blue again
+  accent --reset                   the shipped blue again (and each dressed theme's own accent)
   accent --status                  what is set, and the contrast of it
 
-It writes the accent and the selection colour of the installed omadows and omadows-light themes (colors.toml, the focus
-border of hyprland.lua and the selection of foot.ini and ghostty.conf, which the themes carry as fixed values), records
-the shipped values once in ~/.local/state/omadows/accent.json, and refreshes Omarchy's current theme from its own files
-(omarchy-theme-refresh, which leaves the wallpaper alone). install.sh puts the accent back after a reinstall (--reapply).
+Vocabulary: a theme is Omarchy's colours and wallpapers; the Windows look is what Omadows adds on top; a dressed theme is
+any other Omarchy theme rendered for the look (./dress THEME makes windows-THEME). The accent reaches both kinds:
+  the look's own themes (omadows and omadows-light)  it writes the accent and the selection colour into colors.toml, the focus
+      border of hyprland.lua and the selection of foot.ini and ghostty.conf, which those themes carry as fixed values, and
+      records the shipped values once in ~/.local/state/omadows/accent.json (install.sh puts the accent back after a
+      reinstall: --reapply);
+  dressed themes  it dresses them again with the colour (./dress THEME --accent COLOR does the same for one theme), so the
+      colour goes through the same contrast rules as the theme's own accent; --reset dresses them again with the
+      theme's own. A dressed theme whose source theme is gone is left as it is, and the output says so.
+It then refreshes Omarchy's current theme from its own files (omarchy-theme-refresh, which leaves the wallpaper alone).
 --no-refresh writes the files and leaves it to the next theme switch. Only folders with the omadows marker are touched.
 """
 import argparse
+import importlib.machinery
+import importlib.util
 import json
 import os
 import re
@@ -27,6 +35,9 @@ sys.path.insert(0, str(HERE / "colour"))
 import accent_colour as ac  # noqa: E402
 
 MARKER = ".omadows"
+DRESSED = ".dressed"
+PROBLEMS = []  # dressed themes that could not be dressed again
+OWN = "the theme's own"
 VIDEO = re.compile(r"\.(mp4|m4v|mov|webm|mkv|avi)$", re.I)
 HOME = Path(os.environ.get("HOME", "~")).expanduser()
 THEMES = HOME / ".config/omarchy/themes"
@@ -67,6 +78,51 @@ def write_atomic(path, text):
     except BaseException:
         Path(tmp).unlink(missing_ok=True)
         raise
+
+
+_dress = None
+
+
+def dressing():
+    """The ./dress script as a module: the one place that knows how to dress a theme."""
+    global _dress
+    if _dress is None:
+        loader = importlib.machinery.SourceFileLoader("omadows_dress", str(HERE / "dress"))
+        spec = importlib.util.spec_from_loader("omadows_dress", loader)
+        _dress = importlib.util.module_from_spec(spec)
+        loader.exec_module(_dress)
+    return _dress
+
+
+def redress_all(accent):
+    """Dress every dressed theme again with `accent` (a #rrggbb, or None for each theme's own), as ./dress does.
+
+    Returns the folder names changed. A source that is gone is said and left; any other failure is said, counted in
+    PROBLEMS and leaves that theme as it was (dress writes whole or not at all)."""
+    d = dressing()
+    done = []
+    for folder, info in d.dressed_themes():
+        source = info.get("source")
+        if accent is None and not info.get("accent"):
+            continue  # already the theme's own
+        try:
+            if not isinstance(source, str):
+                raise d.Refusal(f"{DRESSED} does not say which theme it was dressed from")
+            try:
+                d.find_source(source)
+            except d.Refusal:
+                say(f"  {folder.name:14} its source theme {source} is gone; left as it is")
+                continue
+            made = d.make(source, info.get("forcedMode"), accent)
+        except (d.Refusal, OSError) as error:
+            PROBLEMS.append(folder.name)
+            print(f"accent: {folder.name}: not dressed again: {error}", file=sys.stderr)
+            continue
+        colour, ratio = made.adapted.numbers["accent"]
+        say(f"  {made.target.name:14} accent {colour} ({ratio:.1f}:1 on {made.adapted.numbers['surface']}), "
+            f"{'yours, ' + made.accent if made.accent else OWN}")
+        done.append(made.target.name)
+    return done
 
 
 def installed_themes():
@@ -151,11 +207,13 @@ def show(theme, derived, background, text):
         f"selection {derived.selection} ({derived.selection_ratio:.1f}:1 with {text} text)")
 
 
-def apply(base, source):
-    """Writes the accent derived from `base` into every installed omadows theme."""
+def apply(base, source, dressed=True):
+    """Writes the accent derived from `base` into every installed omadows theme, and dresses the dressed themes with it.
+
+    Returns the names of the themes changed."""
     themes = installed_themes()
-    if not themes:
-        raise Refusal("no omadows theme is installed in " + str(THEMES) + " (run install.sh). Nothing changed.")
+    if not themes and not (dressed and dressing().dressed_themes()):
+        raise Refusal("no omadows theme is installed in " + str(THEMES) + " (run install.sh), and no dressed theme. Nothing changed.")
     state = load_state()
     state["base"], state["source"] = base, source
     plan = {}
@@ -176,7 +234,7 @@ def apply(base, source):
         state["themes"][theme] = {"originals": originals, "applied": values}
         show(theme, derived, background, text)
     save_state(state)
-    return themes
+    return themes + (redress_all(base) if dressed else [])
 
 
 def reset():
@@ -193,8 +251,9 @@ def reset():
             say(f"  {theme}: accent {record['originals']['colors.toml:accent']}, selection {record['originals']['colors.toml:selection']}")
         else:
             say(f"  {theme}: not what we wrote (reinstalled or edited); left as it is")
+    done += redress_all(None)
     STATE.unlink(missing_ok=True)
-    return done if state else None
+    return done if state or done else None
 
 
 def refresh_omarchy(changed):
@@ -224,10 +283,11 @@ def refresh_omarchy(changed):
 def status():
     state = load_state()
     themes = installed_themes()
-    if not themes:
-        say("no omadows theme is installed")
+    dressed = dressing().dressed_themes()
+    if not themes and not dressed:
+        say("no omadows theme is installed, and no dressed theme")
         return 0
-    say(f"accent: {'following ' + state['base'] + ' (' + state['source'] + ')' if state.get('themes') else 'the shipped blue (no override)'}")
+    say(f"accent: {'following ' + state['base'] + ' (' + state['source'] + ')' if state.get('base') else 'the shipped blue (no override)'}")
     for theme in themes:
         now = read_slots(theme)
         background, text = palette(theme)
@@ -238,7 +298,27 @@ def status():
             o = state["themes"][theme]["originals"]
             say(f"  {'':14} shipped {o['colors.toml:accent']} / {o['colors.toml:selection']}; "
                 f"{'as we wrote it' if now == state['themes'][theme]['applied'] else 'files differ from what we wrote'}")
+    for folder, info in dressed:
+        try:
+            colours = tomllib.loads((folder / "colors.toml").read_text())
+            a, background = colours["accent"], colours["background"]
+            reading = f"accent {a} ({ac.contrast(a, background):.1f}:1 on {background})"
+        except (OSError, ValueError, KeyError):
+            reading = "colors.toml unreadable"
+        source = info.get("source")
+        gone = ""
+        try:
+            dressing().find_source(source)
+        except (dressing().Refusal, TypeError):
+            gone = f"; its source theme {source} is gone, accent leaves it alone"
+        say(f"  {folder.name:14} {reading}, {'yours: ' + info['accent'] if info.get('accent') else OWN} (dressed){gone}")
     return 0
+
+
+def finish(changed, no_refresh):
+    """Refresh Omarchy when something changed; the exit status says whether a dressed theme could not be dressed again."""
+    refreshed = 0 if no_refresh or not changed else refresh_omarchy(changed)
+    return 1 if PROBLEMS else refreshed
 
 
 def main(argv):
@@ -260,15 +340,15 @@ def main(argv):
             state = load_state()
             if not state.get("base"):
                 return 0
-            apply(state["base"], state["source"])
+            apply(state["base"], state["source"], dressed=False)  # install.sh renewed the slot themes only
             return 0
         if args.reset:
             done = reset()
             if done is None:
                 say("Nothing to reset: the shipped accent is in use.")
-                return 0
-            say("accent reset to the shipped blue")
-            return 0 if args.no_refresh or not done else refresh_omarchy(done)
+                return 1 if PROBLEMS else 0
+            say("accent reset to the shipped blue and to each dressed theme's own")
+            return finish(done, args.no_refresh)
         if args.color is not None:
             if not ac.HEX.match(args.color.lower()):
                 parser.error("COLOR must be #rrggbb")
@@ -278,11 +358,11 @@ def main(argv):
             if pick is None:
                 say(f"{path}: no vibrant colour (it is grey, near black or near white); using the shipped accent.")
                 done = reset()
-                return 0 if args.no_refresh or not done else refresh_omarchy(done)
+                return finish(done or [], args.no_refresh)
             say(f"wallpaper {path}: dominant colour {pick.colour} ({pick.vibrant_share:.0%} of the picture is vibrant, "
                 f"{pick.bucket_share:.0%} of that is this hue)")
             themes = apply(pick.colour, f"wallpaper {path.name}")
-        return 0 if args.no_refresh else refresh_omarchy(themes)
+        return finish(themes, args.no_refresh)
     except Refusal as error:
         print(f"accent: {error}", file=sys.stderr)
         return 1
