@@ -238,7 +238,9 @@ Windows sounds**, and nothing from Microsoft is used. To use your own, put `noti
 installed copy.
 
 To try it, after `./extras on sounds`: `omarchy-notification-send --app-name test "Test" "A test notification"` shows a card and
-plays the sound (without `--app-name` the sender is `omarchy-action`, which is silent on purpose); `~/.local/share/omadows/sounds/omadows-sounds play notification` plays only the sound.
+plays the sound (without `--app-name` the sender is `omarchy-action`, which is silent on purpose). With Do Not Disturb on
+(`omarchy-shell notifications isDnd` prints `on`) Omarchy shows no card and this service stays silent too: turn it off with
+`omarchy-toggle-notification-silencing` first; `~/.local/share/omadows/sounds/omadows-sounds play notification` plays only the sound.
 
 ## Alt+Tab
 
