@@ -99,7 +99,7 @@ cmp -s "$cfg" "$scratch/original" || { fail "uninstall: shell.json is not as it 
 run "$root/uninstall.sh" >/dev/null 2>&1 || fail "uninstall twice failed"
 cmp -s "$cfg" "$scratch/original" || fail "uninstall twice: shell.json changed"
 
-# ---- a key the owner changed since goes back to its earlier value at a look switch and is remembered (see "Your tweaks are remembered" below); earlier values that are preset values too survive
+# ---- a key the owner changed since goes back to its earlier value at a look switch (omalook remembers the tweak, see its tests); earlier values that are preset values too survive
 new_home b "$(jq --arg id "$id" '(.plugins[] | select(.id == $id)) += {opacity: 0.9, showClock: false, snapLayouts: true}' <<<"$fixture")"
 cp "$cfg" "$scratch/original"
 run "$root/install.sh" --taskbar >/dev/null 2>&1
@@ -112,9 +112,7 @@ entry_has autoHide && fail "changed since: autoHide should be absent again"
 [[ $(entry_get alignment) == '"left"' ]] || fail "changed since: alignment not restored"
 for k in position groupWindows startHoverOpen; do entry_has "$k" && fail "changed since: $k should be absent again"; done
 [[ $(entry_get snapLayouts) == true ]] || fail "changed since: snapLayouts was true before and should be again"
-grep -q 'remembered your .*opacity=0.6' "$scratch/out" || fail "changed since: opacity not reported as remembered"
-grep -q 'autoHide=true' "$scratch/out" || fail "changed since: autoHide not reported as remembered"
-[[ ! -e $state ]] || fail "changed since: left its state (uninstall forgets the memory)"
+[[ ! -e $state ]] || fail "changed since: left its state"
 
 # ---- shell.json is a symlink: the link stays, its target is edited
 new_home c
@@ -165,14 +163,13 @@ for before in false true; do
   cmp -s "$cfg" "$scratch/original" || fail "supertap $before: shell.json is not as it was"
 done
 
-# the owner turned it off since: remembered, and the earlier state comes back
+# the owner turned it off since: the earlier state comes back
 new_home g "$fixture"
 with_supertap
 run "$root/install.sh" --taskbar >/dev/null 2>&1
 jq --arg id "$id" '(.plugins[] | select(.id == $id)) |= (.startOnSuperTap = false)' "$cfg" >"$cfg.new" && mv "$cfg.new" "$cfg"
 run "$root/uninstall.sh" >"$scratch/out" 2>&1 || fail "supertap changed since: uninstall failed"
 entry_has startOnSuperTap && fail "supertap changed since: startOnSuperTap should be absent again (its earlier state)"
-grep -q 'remembered your startOnSuperTap=false' "$scratch/out" || fail "supertap changed since: not reported as remembered"
 
 # StartBar updated between two runs: the key is recorded when it is first set, and still comes back
 new_home h "$fixture"
@@ -244,14 +241,13 @@ run "$root/install.sh" --taskbar >/dev/null 2>&1 || fail "quick old: --taskbar f
 run "$root/uninstall.sh" >/dev/null 2>&1 || fail "quick old: uninstall failed"
 [[ $(entry_get showQuickSettings) == true ]] || fail "quick old: uninstall changed showQuickSettings"
 
-# the owner turned it off since: remembered, and the earlier state comes back
+# the owner turned it off since: the earlier state comes back
 new_home qg "$fixture"
 with_quick
 run "$root/install.sh" --taskbar >/dev/null 2>&1
 jq --arg id "$id" '(.plugins[] | select(.id == $id)) |= (.showQuickSettings = false)' "$cfg" >"$cfg.new" && mv "$cfg.new" "$cfg"
 run "$root/uninstall.sh" >"$scratch/out" 2>&1 || fail "quick changed since: uninstall failed"
 entry_has showQuickSettings && fail "quick changed since: showQuickSettings should be absent again (its earlier state)"
-grep -q 'remembered your showQuickSettings=false' "$scratch/out" || fail "quick changed since: not reported as remembered"
 
 # StartBar updated between two runs: the key is recorded when it is first set, and still comes back
 new_home qh "$fixture"
@@ -324,14 +320,13 @@ run "$root/install.sh" --taskbar >/dev/null 2>&1 || fail "tray old: --taskbar fa
 run "$root/uninstall.sh" >/dev/null 2>&1 || fail "tray old: uninstall failed"
 [[ $(entry_get showTray) == true ]] || fail "tray old: uninstall changed showTray"
 
-# the owner turned it off since: remembered, and the earlier state comes back
+# the owner turned it off since: the earlier state comes back
 new_home tg "$fixture"
 with_tray
 run "$root/install.sh" --taskbar >/dev/null 2>&1
 jq --arg id "$id" '(.plugins[] | select(.id == $id)) |= (.showTray = false)' "$cfg" >"$cfg.new" && mv "$cfg.new" "$cfg"
 run "$root/uninstall.sh" >"$scratch/out" 2>&1 || fail "tray changed since: uninstall failed"
 entry_has showTray && fail "tray changed since: showTray should be absent again (its earlier state)"
-grep -q 'remembered your showTray=false' "$scratch/out" || fail "tray changed since: not reported as remembered"
 
 # StartBar updated between two runs: recorded when first set, and still comes back
 new_home th "$fixture"
@@ -410,14 +405,13 @@ run "$root/install.sh" --taskbar >/dev/null 2>&1 || fail "taskview old: --taskba
 run "$root/uninstall.sh" >/dev/null 2>&1
 [[ $(entry_get showTaskView) == true && $(entry_get taskViewCommand) == '"mine"' ]] || fail "taskview old: uninstall changed the owner's keys"
 
-# the owner changed one since: remembered, and the earlier state comes back
+# the owner changed one since: the earlier state comes back
 new_home vchanged "$fixture"
 with_button; with_view; view_enabled
 run "$root/install.sh" --taskbar >/dev/null 2>&1
 jq --arg id "$id" '(.plugins[] | select(.id == $id)) |= (.taskViewCommand = "my-overview")' "$cfg" >"$cfg.new" && mv "$cfg.new" "$cfg"
 run "$root/uninstall.sh" >"$scratch/out" 2>&1 || fail "taskview changed since: uninstall failed"
 entry_has taskViewCommand && fail "taskview changed since: taskViewCommand not put back"
-grep -q 'remembered your taskViewCommand=my-overview' "$scratch/out" || fail "taskview changed since: not reported as remembered"
 entry_has showTaskView && fail "taskview changed since: showTaskView was not put back"
 
 # StartBar (the file) and omaview arrive between two runs: recorded when first set, and still comes back
@@ -446,120 +440,47 @@ run "$root/taskbar/omadows-taskbar" restore showTaskView taskViewCommand >"$scra
 run "$root/uninstall.sh" >/dev/null 2>&1
 [[ ! -e $state/taskbar.json ]] || fail "restore KEY: the full restore left the record"
 
-# ---- your tweaks are remembered: off (a look switch) saves what you changed in the preset keys and puts the earlier values
-# back; on writes the preset and then your values over it
+# ---- the tweaks are omalook's to remember now: omadows keeps no memory, and says which keys its preset sets (extras keys)
 setk() { jq --arg id "$id" --arg k "$1" --argjson v "$2" '(.plugins[] | select(.id == $id))[$k] = $v' "$cfg" >"$cfg.new" && mv "$cfg.new" "$cfg"; }
-delk() { jq --arg id "$id" --arg k "$1" '(.plugins[] | select(.id == $id)) |= del(.[$k])' "$cfg" >"$cfg.new" && mv "$cfg.new" "$cfg"; }
 status() { run "$root/extras" status taskbar; }
 
 new_home m1 "$fixture"
 cp "$cfg" "$scratch/original"
-run "$root/extras" on taskbar >/dev/null 2>&1 || fail "memory: on failed"
-[[ ! -e $state/taskbar-memory.json ]] || fail "memory: a memory before any tweak"
+run "$root/extras" on taskbar >/dev/null 2>&1 || fail "no memory: on failed"
 setk alignment '"right"'; setk opacity 0.6
-run "$root/extras" off taskbar >"$scratch/out" 2>&1 || fail "memory: off failed"
-grep -q 'remembered your .*alignment=right.*opacity=0.6' "$scratch/out" || fail "memory: off did not say what it remembered: $(cat "$scratch/out")"
-[[ $(wc -l <"$scratch/out") == 2 ]] || fail "memory: off said more than the remembered line and the put-back line: $(cat "$scratch/out")"
-cmp -s "$cfg" "$scratch/original" || { fail "memory: the earlier StartBar is not back (stock and macOS get the original)"; diff "$scratch/original" "$cfg"; }
-[[ $(jq -cS . "$state/taskbar-memory.json") == '{"alignment":{"present":true,"value":"right"},"opacity":{"present":true,"value":0.6}}' ]] || fail "memory: wrong content: $(cat "$state/taskbar-memory.json")"
-[[ $(status) == "taskbar off" ]] || fail "memory: status changed its format: $(status)"
-[[ -z $(find "$state" "$home/.config/omarchy" -name '*.tmp' -o -name 'shell.json.*') ]] || fail "memory: left a temporary file"
-run "$root/extras" off taskbar >"$scratch/out" 2>&1 # a second off: no record, nothing said, the memory stays
-[[ ! -s $scratch/out && $(jq -c 'keys' "$state/taskbar-memory.json") == '["alignment","opacity"]' ]] || fail "memory: a second off lost the memory or spoke: $(cat "$scratch/out")"
-run "$root/extras" on taskbar >"$scratch/out" 2>&1 || fail "memory: second on failed"
-[[ $(entry_get alignment) == '"right"' && $(entry_get opacity) == 0.6 ]] || fail "memory: the tweaks did not come back"
-[[ $(entry_get position) == '"bottom"' && $(entry_get showClock) == true ]] || fail "memory: the rest of the preset is not set"
-grep -q 'kept your earlier .*alignment=right' "$scratch/out" || fail "memory: on did not say what it kept: $(cat "$scratch/out")"
-[[ $(jq -c '.alignment' "$state/taskbar.json") == '{"present":true,"value":"left"}' ]] || fail "memory: the earlier alignment was not recorded again"
-[[ $(status) == "taskbar on ours" ]] || fail "memory: status changed its format when on: $(status)"
-run "$root/extras" memory taskbar >"$scratch/out" 2>&1
-grep -q 'alignment=right, opacity=0.6' "$scratch/out" || fail "memory: 'extras memory taskbar' does not list them: $(cat "$scratch/out")"
-# two tweaks, one reverted to the preset's value before leaving: only the other is remembered; a non-preset key is never touched or remembered
-setk opacity 0.85; setk pins '["x"]'; setk newKey 7
-run "$root/extras" off taskbar >/dev/null 2>&1
-[[ $(jq -c 'keys' "$state/taskbar-memory.json") == '["alignment"]' ]] || fail "memory: a key back at the preset's value stayed in it: $(cat "$state/taskbar-memory.json")"
-[[ $(entry_get pins) == '["x"]' && $(entry_get newKey) == 7 ]] || fail "memory: touched a key outside the preset"
-# on and off with no change keeps it
-run "$root/extras" on taskbar >/dev/null 2>&1; run "$root/extras" off taskbar >/dev/null 2>&1
-[[ $(jq -c 'keys' "$state/taskbar-memory.json") == '["alignment"]' ]] || fail "memory: an on/off with no change lost it"
-# forget
-run "$root/extras" forget taskbar >"$scratch/out" 2>&1
-[[ ! -e $state/taskbar-memory.json ]] || fail "memory: forget left the file"
+run "$root/extras" off taskbar >"$scratch/out" 2>&1 || fail "no memory: off failed"
+cmp -s "$cfg" "$scratch/original" || { fail "no memory: the earlier StartBar is not back (stock and macOS get the original)"; diff "$scratch/original" "$cfg"; }
+[[ $(wc -l <"$scratch/out") == 1 ]] || fail "no memory: off said more than the put-back line: $(cat "$scratch/out")"
+[[ ! -e $state/taskbar-memory.json ]] || fail "no memory: omadows kept a memory file"
 run "$root/extras" on taskbar >/dev/null 2>&1
-[[ $(entry_get alignment) == '"center"' ]] || fail "memory: forgotten, but the tweak came back"
-run "$root/extras" forget taskbar >/dev/null 2>&1 || fail "memory: forget with nothing to forget failed"
-run "$root/extras" memory taskbar 2>&1 | grep -q 'nothing remembered' || fail "memory: nothing remembered not said"
-run "$root/extras" forget floating 2>&1 | grep -q 'remembers nothing' || fail "memory: forget of an extra with no memory not said"
-run "$root/extras" off taskbar >/dev/null 2>&1
+[[ $(entry_get alignment) == '"center"' && $(entry_get opacity) == 0.85 ]] || fail "no memory: on did not write the plain preset"
+[[ $(status) == "taskbar on ours" ]] || fail "no memory: status changed its format when on: $(status)"
+for old in memory forget; do run "$root/extras" "$old" taskbar >/dev/null 2>&1 && fail "extras $old still exists (omalook memory|forget replaced it)"; done
 
-# a key deleted from the entry is a tweak too ("unset" comes back on the next on)
-new_home m2 "$fixture"
-run "$root/extras" on taskbar >/dev/null 2>&1
-delk showClock; setk autoHide true
-run "$root/extras" off taskbar >"$scratch/out" 2>&1
-grep -q 'showClock=unset' "$scratch/out" || fail "memory: a deleted key not remembered as unset: $(cat "$scratch/out")"
-run "$root/extras" on taskbar >/dev/null 2>&1
-entry_has showClock && fail "memory: the deleted showClock came back"
-[[ $(entry_get autoHide) == true ]] || fail "memory: autoHide tweak did not come back"
+# extras keys: the preset as one JSON object, the keys this machine's StartBar supports, per extra; {} for an extra that sets none
+new_home k1 "$fixture"
+[[ $(run "$root/extras" keys taskbar | jq -cS 'keys') == "$(jq -cS '. | sort' <<<"$keys")" ]] || fail "keys: taskbar without feature files is not the eight base keys: $(run "$root/extras" keys taskbar)"
+[[ $(run "$root/extras" keys taskbar | jq -c '.alignment, .opacity') == '"center"
+0.85' ]] || fail "keys: the preset values are not given"
+[[ $(run "$root/extras" keys floating) == '{}' && $(run "$root/extras" keys floating topbar switcher appearance) == '{}' ]] || fail "keys: an extra with no StartBar keys said something"
+[[ $(run "$root/extras" keys) == "$(run "$root/extras" keys taskbar)" && $(run "$root/extras" keys all) == "$(run "$root/extras" keys taskbar)" ]] || fail "keys: with no name it is not the union of all"
+with_quick; with_supertap; with_tray
+[[ $(run "$root/extras" keys taskbar | jq -c '[has("showQuickSettings"), has("startOnSuperTap"), has("showTray"), has("showTaskView")]') == '[true,true,true,false]' ]] || fail "keys: the support checks are not applied: $(run "$root/extras" keys taskbar)"
+run "$root/extras" keys nonsense >/dev/null 2>&1 && fail "keys: an unknown extra was accepted"
+[[ $(run "$root/taskbar/omadows-taskbar" keys) == "$(run "$root/extras" keys taskbar)" ]] || fail "keys: omadows-taskbar keys differs from extras keys taskbar"
+# every feature file but the omaview one present: the base eight and the three feature keys
+[[ $(run "$root/extras" keys taskbar | jq -c 'keys | length') == 11 ]] || fail "keys: with every feature file but omaview the preset should have 11 keys: $(run "$root/extras" keys taskbar)"
 
-# a memory that cannot be used: ignored with a message, never fatal; a key the preset does not set, or of another type, is ignored
-new_home m3 "$fixture"
-mkdir -p "$state"; echo 'not json {' >"$state/taskbar-memory.json"; cp "$state/taskbar-memory.json" "$scratch/corrupt"
-run "$root/extras" on taskbar >"$scratch/out" 2>&1 || fail "corrupt memory: on failed"
-grep -q 'cannot be read' "$scratch/out" || fail "corrupt memory: no message"
-[[ $(entry_get alignment) == '"center"' ]] || fail "corrupt memory: the preset was not applied"
-run "$root/extras" off taskbar >/dev/null 2>&1 || fail "corrupt memory: off failed"
-cmp -s "$state/taskbar-memory.json" "$scratch/corrupt" || fail "corrupt memory: replaced by nothing"
-run "$root/extras" on taskbar >/dev/null 2>&1
-setk opacity 0.5
-run "$root/extras" off taskbar >/dev/null 2>&1
-[[ $(jq -c . "$state/taskbar-memory.json") == '{"opacity":{"present":true,"value":0.5}}' ]] || fail "corrupt memory: a tweak did not replace it: $(cat "$state/taskbar-memory.json")"
-echo '{"alignment":{"present":true,"value":5},"bogus":{"present":true,"value":1},"showClock":"yes","opacity":{"present":true,"value":0.7},"autoHide":{"present":false}}' >"$state/taskbar-memory.json"
-run "$root/extras" on taskbar >"$scratch/out" 2>&1 || fail "odd memory: on failed"
-[[ $(entry_get alignment) == '"center"' ]] || fail "odd memory: a number went over alignment"
-entry_has bogus && fail "odd memory: set a key outside the preset"
-[[ $(entry_get showClock) == true && $(entry_get opacity) == 0.7 ]] || fail "odd memory: showClock or opacity wrong"
-entry_has autoHide && fail "odd memory: an unset autoHide was not applied"
-run "$root/extras" off taskbar >/dev/null 2>&1
-[[ $(jq -c 'keys' "$state/taskbar-memory.json") == '["autoHide","bogus","opacity"]' ]] || fail "odd memory: wrong content after off: $(cat "$state/taskbar-memory.json")"
-
-# StartBar loses the support of a key between two uses: that key is neither set nor overlaid, and its memory waits
-new_home m4 "$fixture"
-with_quick; with_supertap
-cp "$cfg" "$scratch/original"
-run "$root/extras" on taskbar >/dev/null 2>&1
-setk showQuickSettings false; setk startOnSuperTap false; setk alignment '"right"'
-run "$root/extras" off taskbar >/dev/null 2>&1
-cmp -s "$cfg" "$scratch/original" || fail "support: the earlier StartBar is not back"
-rm -f "$home/.config/omarchy/plugins/$id/QuickSettingsView.qml"
-run "$root/extras" on taskbar >/dev/null 2>&1
-entry_has showQuickSettings && fail "support: showQuickSettings set or overlaid without QuickSettingsView.qml"
-[[ $(entry_get alignment) == '"right"' && $(entry_get startOnSuperTap) == false ]] || fail "support: the other tweaks did not come back"
-run "$root/extras" off taskbar >/dev/null 2>&1
-[[ $(jq -c 'has("showQuickSettings")' "$state/taskbar-memory.json") == true ]] || fail "support: the memory of showQuickSettings was lost while it was unsupported"
-with_quick
-run "$root/extras" on taskbar >/dev/null 2>&1
-[[ $(entry_get showQuickSettings) == false ]] || fail "support: the tweak did not come back once the support did"
-run "$root/extras" off taskbar >/dev/null 2>&1
-cmp -s "$cfg" "$scratch/original" || fail "support: the earlier StartBar is not back at the end"
-
-# restore with key names (extras off taskview) still leaves a changed key alone, reports it, and remembers nothing
-new_home m5 "$fixture"
-with_tray
-run "$root/extras" on taskbar >/dev/null 2>&1
-setk showTray false
-run "$root/taskbar/omadows-taskbar" restore showTray >"$scratch/out" 2>&1
-grep -q 'left showTray alone' "$scratch/out" || fail "restore KEY: a changed key not reported"
-[[ $(entry_get showTray) == false && ! -e $state/taskbar-memory.json ]] || fail "restore KEY: touched or remembered a changed key"
-
-# uninstall forgets the memory (and leaves no state)
+# an old memory file is not read, and uninstall removes it (omalook imports it once, see its tests)
 new_home m6 "$fixture"
 run "$root/extras" on taskbar >/dev/null 2>&1
-setk alignment '"right"'
+mkdir -p "$state"; echo '{"alignment":{"present":true,"value":"right"}}' >"$state/taskbar-memory.json"
 run "$root/extras" off taskbar >/dev/null 2>&1
-[[ -f $state/taskbar-memory.json ]] || fail "uninstall forgets: no memory to forget"
-run "$root/uninstall.sh" >/dev/null 2>&1 || fail "uninstall forgets: uninstall failed"
-[[ ! -e $state/taskbar-memory.json && ! -e $state ]] || fail "uninstall forgets: the memory is still there"
+[[ $(entry_get alignment) == '"left"' ]] || fail "old memory: off did something with it"
+run "$root/extras" on taskbar >/dev/null 2>&1
+[[ $(entry_get alignment) == '"center"' ]] || fail "old memory: on read it"
+run "$root/uninstall.sh" >/dev/null 2>&1 || fail "old memory: uninstall failed"
+[[ ! -e $state/taskbar-memory.json && ! -e $state ]] || fail "old memory: uninstall left it"
 
 ((failed == 0)) && echo "taskbar tests: ok"
 exit "$failed"

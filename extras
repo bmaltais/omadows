@@ -11,8 +11,9 @@
 #        extras off NAME...|all                turn off, and put the earlier values back; the themes stay
 #        extras status [NAME...]               one line per extra: "NAME off", "NAME on" (on, with no record of ours:
 #                                              somebody else's) or "NAME on ours" (on, and we hold the earlier value)
-#        extras memory taskbar                 what taskbar remembers of your tweaks to its preset keys (see README, "Your tweaks are remembered")
-#        extras forget taskbar                 drop it; uninstall.sh does too
+#        extras keys [NAME...]                 the StartBar keys the named extras (all, with no name) would set on this machine, as one
+#                                              JSON object {KEY: value}; {} for extras that set none. omalook reads it to remember your
+#                                              tweaks of those keys per look (its README, "Your tweaks are remembered per look")
 #        extras previous-theme                 the theme install.sh recorded as the one to go back to (nothing if none)
 #        extras check NAME...                  refuse (exit 1) when a folder of ours belongs to somebody else; changes nothing
 # install.sh --floating|--appearance|--taskview|--taskbar|--topbar|--switcher call `extras on`, uninstall.sh calls `extras off all`, and
@@ -33,7 +34,7 @@ hook=$HOME/.config/omarchy/hooks/theme-set.d/omadows-appearance
 appearance=$here/appearance/omadows-appearance
 
 usage() {
-  echo "usage: extras on [--refresh] NAME...|all | off NAME...|all | status [NAME...] | check NAME... | memory taskbar | forget taskbar | previous-theme" >&2
+  echo "usage: extras on [--refresh] NAME...|all | off NAME...|all | status [NAME...] | check NAME... | keys [NAME...] | previous-theme" >&2
   echo "names: ${all[*]}" >&2
   exit 1
 }
@@ -81,8 +82,7 @@ taskbar_check() { :; }
 taskbar_status() { [[ -f $state/taskbar.json ]] && echo ours; }
 taskbar_on() { "$here/taskbar/omadows-taskbar" apply; }
 taskbar_off() { "$here/taskbar/omadows-taskbar" restore || echo "uninstall: could not put StartBar's settings back; see above." >&2; }
-taskbar_memory() { "$here/taskbar/omadows-taskbar" memory; }
-taskbar_forget() { "$here/taskbar/omadows-taskbar" forget; }
+taskbar_keys() { "$here/taskbar/omadows-taskbar" keys; }
 
 # ---------------------------------------------------------------- taskview
 # omaview is not part of this repo: it is cloned from the pinned URL and commit of taskview/omaview.conf, checked out, compared with
@@ -249,18 +249,18 @@ if [[ $action == previous-theme ]]; then
   cat "$state/previous-theme" 2>/dev/null || true
   exit 0
 fi
-[[ $action == status && ${#names[@]} -eq 0 ]] && names=("${all[@]}")
-[[ $action == status || ${#names[@]} -gt 0 ]] || usage
+if [[ $action == status || $action == keys ]] && ((${#names[@]} == 0)); then names=("${all[@]}"); fi
+[[ $action == status || $action == keys || ${#names[@]} -gt 0 ]] || usage
 
 case $action in
   check) for name in "${names[@]}"; do "${name}_check"; done ;;
   on) for name in "${names[@]}"; do "${name}_check"; done; for name in "${names[@]}"; do "${name}_on"; done ;;
   off) for name in "${names[@]}"; do "${name}_off"; done ;;
-  memory | forget)
-    # Only the extras that keep a memory of the owner's tweaks (taskbar); the others say so.
+  keys)
+    # Only the extras that set StartBar keys (taskbar) say anything; the others add nothing.
     for name in "${names[@]}"; do
-      if declare -F "${name}_$action" >/dev/null; then "${name}_$action"; else echo "$name remembers nothing"; fi
-    done
+      if declare -F "${name}_keys" >/dev/null; then "${name}_keys"; fi
+    done | jq -sc 'add // {}' 2>/dev/null || echo '{}'
     ;;
   status)
     for name in "${names[@]}"; do
