@@ -1,0 +1,83 @@
+#!/bin/bash
+# Fast checks, no compositor, nothing outside a scratch folder: Lua syntax and tests, palettes,
+# backgrounds, terminal files against Omarchy's template, install / uninstall in scratch homes.
+# Run before committing.
+set -u
+
+root=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
+scratch=$(mktemp -d)
+trap 'rm -rf "$scratch"' EXIT
+failed=0
+
+fail() { echo "FAIL: $*"; failed=1; }
+
+# ---- Lua syntax
+for f in "$root"/lua/*.lua "$root"/themes/*/hyprland.lua "$root"/tests/*.lua; do
+  if command -v luac >/dev/null; then
+    luac -p "$f" 2>&1 || fail "lua syntax: $f"
+  else
+    luajit -bl "$f" >/dev/null 2>&1 || fail "lua syntax: $f"
+  fi
+done
+
+# ---- the Lua modules against a mock of Hyprland and Omarchy
+mkdir -p "$scratch/cfg"
+(cd "$root" && XDG_CONFIG_HOME="$scratch/cfg" lua tests/omadows_test.lua) || failed=1
+
+# ---- palettes
+python3 -I "$root/scripts/check-colors.py" || failed=1
+
+# ---- backgrounds: original art, two per theme, 3840x2160, small, and listed in CREDITS.md
+[[ -f $root/CREDITS.md ]] || fail "CREDITS.md missing"
+for t in "$root"/themes/*/; do
+  n=$(find "$t/backgrounds" -name '*.jpg' | wc -l)
+  ((n >= 2)) || fail "$(basename "$t"): fewer than 2 backgrounds"
+  while read -r f; do
+    read -r w h < <(identify -format '%w %h' "$f" 2>/dev/null || echo "0 0")
+    ((w == 3840 && h == 2160)) || fail "$f is not 3840x2160"
+    (($(stat -c %s "$f") < 600000)) || fail "$f is over 600 KB"
+    grep -q "$(basename "$f")" "$root/CREDITS.md" || fail "CREDITS.md does not list $(basename "$f")"
+  done < <(find "$t/backgrounds" -name '*.jpg')
+done
+
+# ---- no Microsoft assets or Segoe by name in what ships (README and CREDITS may say what is not used)
+if grep -rliE 'segoe' --exclude='*.jpg' "$root/lua" "$root/themes" "$root/install.sh" "$root/uninstall.sh" | grep -q .; then
+  fail "Segoe is named in what ships"
+fi
+
+# ---- terminal files: Omarchy's template output, plus Omadows' see-through lines and nothing else
+omarchy_path=${OMARCHY_PATH:-/usr/share/omarchy}
+if [[ -x $omarchy_path/bin/omarchy-theme-set-templates ]]; then
+  for t in "$root"/themes/*/; do
+    name=$(basename "$t")
+    home=$scratch/render-$name
+    next=$home/.local/state/omarchy/current/next-theme
+    mkdir -p "$next"
+    cp "$t/colors.toml" "$next/"
+    env -i PATH="$omarchy_path/bin:/usr/bin" HOME="$home" OMARCHY_PATH="$omarchy_path" LANG=C.UTF-8 \
+      omarchy-theme-set-templates >/dev/null 2>&1 || fail "$name: omarchy-theme-set-templates failed"
+    diff <(grep -vE '^alpha=' "$t/foot.ini") "$next/foot.ini" >/dev/null ||
+      fail "$name: foot.ini differs from Omarchy's template beyond alpha="
+    # ghostty.conf: the template, plus comments and Omadows' own two lines
+    grep -vE '^(#|background-opacity|background-blur|$)' "$t/ghostty.conf" | diff - <(grep -v '^$' "$next/ghostty.conf") >/dev/null ||
+      fail "$name: ghostty.conf has lines beyond Omarchy's template and Omadows' own"
+  done
+else
+  echo "skip: Omarchy's templates not found at $omarchy_path, terminal files not compared"
+fi
+
+# ---- the dark theme is see-through a little, the light one solid
+grep -qE '^alpha=0\.9[0-9]*$' "$root/themes/omadows/foot.ini" || fail "omadows: foot.ini has no alpha="
+grep -qE '^background-opacity = 0\.9[0-9]*$' "$root/themes/omadows/ghostty.conf" || fail "omadows: ghostty.conf has no background-opacity"
+! grep -q '^alpha=' "$root/themes/omadows-light/foot.ini" || fail "omadows-light: foot.ini is see-through"
+
+# ---- install / uninstall, in scratch homes
+"$root/tests/install.sh" || failed=1
+
+# ---- shell scripts
+if command -v shellcheck >/dev/null; then
+  shellcheck "$root/install.sh" "$root/uninstall.sh" "$root/scripts/check" "$root"/tests/*.sh || failed=1
+fi
+
+((failed == 0)) && echo "check: ok" || echo "check: FAILED"
+exit "$failed"
