@@ -313,21 +313,51 @@ is still an omadows one: a theme or cursor you picked since is left alone. It th
 folders it installed, which carry a `.omadows` marker; a folder of the same name without one is never touched, and
 the install refuses to start over it.
 
-**What it does not do.**
+**Leave a part out.** `appearance` stays one extra (omalook passes extras by name), but you can keep any of its four
+parts: write the words you want left alone, one per line or separated by spaces, into `~/.config/omadows/appearance-skip`
+(like `no-keys`, the file is yours: nothing creates, changes or removes it):
+
+```bash
+mkdir -p ~/.config/omadows && echo icons >~/.config/omadows/appearance-skip   # words: gtk icons cursor font; # starts a comment
+```
+
+`icons` is the one to know about: the icon theme also sets the icons StartBar's dock and Qt apps draw (through qtengine), so
+leaving it out keeps the icon set you chose with `omarchy icons`. A skipped part is neither recorded nor set, and
+`cursor` also stops the cursor being put in the session environment at login. Add a word later and the next theme switch
+(or `omarchy theme set`) gives that part back to your own value, where it is still an omadows one; remove it and the
+next switch applies it again. The downloads stay on disk either way.
+
+**Cursor after leaving an Omadows theme.** Omarchy does not touch the cursor on a theme switch, and neither does the
+GTK settings file or `~/.icons/default` (omadows writes neither). Two things carry it: gsettings `cursor-theme` and
+Hyprland's own cursor, which the hook sets and puts back (`hyprctl setcursor`), and `XCURSOR_THEME` in Hyprland's
+environment, which the theme's Lua sets at its load so that a login into the theme keeps the cursor. A reload never unsets
+an environment variable, so the Windows cursor name used to stay there for every program started afterwards. The hook now
+also sets it to your own cursor when you leave (`hyprctl eval 'hl.env("XCURSOR_THEME", …)'`; switching in sets it to ours),
+and `extras off appearance` and `uninstall.sh` do the same. Not covered: programs already running keep what they have
+(close and reopen them), and a variable the session had fixed before Hyprland started (`systemd --user` or the display manager's
+environment) can only be changed by logging out and in. That `hl.env` takes effect when called at run time is not verified on
+a real desktop; if a program still shows the Windows cursor, log out and in.
+
+**Icons the Win11 theme lacks.** Ghostty (`com.mitchellh.ghostty`), btop and Folio have no icon in the Win11 theme, so
+a lookup goes on to the theme's `Inherits` list, which starts with `hicolor`. There it finds the icon Omarchy drew for the
+app in your `omarchy icons` set (`~/.local/share/icons/hicolor/scalable/apps`), or the app's own (btop's is a small PNG in
+`/usr/share/icons/hicolor`). That is the app's real icon, in the colours of your theme, and the better result for a dock:
+the only other source is a generic stand-in from the Win11 set (a terminal glyph for Ghostty), which would hide which app
+it is, and drawing Win11-style icons for them here would mean bundling GPL artwork or Microsoft's. So they are left as they
+are. To restyle one, put your own `NAME.svg` into `~/.config/omarchy/icons/<set>/` (see Omarchy's `omarchy icons`).
+
+**Deliberate non-goals.**
 - **libadwaita (GTK4) apps** such as GNOME Disks keep Adwaita. libadwaita ignores `gtk-theme`; the only way to
-  theme it is to overwrite `~/.config/gtk-4.0/gtk.css`, which is yours, and a stylesheet written for another
-  libadwaita can break layouts. A half-working theme is worse than none, so that part is left out. Plain GTK3 and
+  theme it is to overwrite `~/.config/gtk-4.0/gtk.css`, which is yours (it would clobber your own stylesheet), and a
+  stylesheet written for another libadwaita can break layouts. A half-working theme is worse than none. Plain GTK3 and
   GTK4 apps use the Fluent theme. The CSS parses cleanly with this machine's GTK 3.24 and 4.24; how it looks is not
   tested here.
 - **Qt widgets** keep Omarchy's qtengine style (Fusion in the theme's own colours). Kvantum is not part of Omarchy; a Fluent theme for it exists
-  in the AUR but needs a package and a style change, so it is left out. Qt apps (Files, the dock, StartBar) get the icon theme and font, so the dock may show Win11 icons where
-  Win11 has one for an app, instead of the icon set chosen with `omarchy icons`.
+  in the AUR but needs a package and a style change, so it is left out. Qt apps (Files, the dock, StartBar) get the icon theme and font (leave the icons out
+  with `appearance-skip`, above).
 - **Omarchy's own apps** (the shell, Files, terminals) already follow the Omarchy theme colours; this may change their
   icons and font (through qtengine), not their colours. Not seen on a real desktop.
-- The cursor of a program started after you leave an Omadows theme may stay Windows-like until you log in again,
-  because the cursor name is in the session environment (Hyprland cannot unset one).
-- The cursors and icons are Fluent and Win11 styles, not a copy of the Windows ones. They have no icon for some
-  apps (Ghostty, btop); those keep Omarchy's or their own.
+- The cursors and icons are Fluent and Win11 styles, not a copy of the Windows ones.
 
 ## Accent
 

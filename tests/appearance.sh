@@ -135,6 +135,7 @@ cmp -s "$root/appearance/omadows-appearance" "$hook" || fail "appearance: hook i
 [[ $(cat "$home/.local/state/omadows/appearance/cursor") == Omadows-Cursors ]] || fail "appearance: cursor name not left for the Lua"
 [[ $(snapshot) == 'Omadows-Light|Omadows-Win11|Omadows-Cursors|Selawik 11|Omadows-Win11|Selawik' ]] || fail "appearance: not applied for the active theme: $(snapshot)"
 grep -qx 'setcursor Omadows-Cursors 24' "$home/hyprctl-calls" || fail "appearance: the live cursor was not switched"
+grep -qxF 'eval hl.env("XCURSOR_THEME", "Omadows-Cursors")' "$home/hyprctl-calls" || fail "appearance: the session's XCURSOR_THEME was not set"
 [[ $(qt .theme.style) == Fusion && $(qt .misc.x) == 1 && $(qt .theme.font.size) == 11 ]] || fail "appearance: other qtengine keys changed"
 [[ $(cat "$home/.local/state/omadows/appearance/prev-font-name") == "Adwaita Sans 11" ]] || fail "appearance: font not recorded"
 [[ $(cat "$home/.local/state/omadows/appearance/prev-cursor-theme") == default ]] || fail "appearance: cursor not recorded"
@@ -149,6 +150,7 @@ jq '.theme.iconTheme = "Adwaita"' "$home/.config/qtengine/config.json" >"$home/q
 expect "hook: tokyo-night" run bash "$hook" tokyo-night
 [[ $(snapshot) == 'Adwaita-dark|Adwaita|default|Adwaita Sans 11|Adwaita|Adwaita Sans' ]] || fail "hook: leaving did not put the user's cursor and font back: $(snapshot)"
 grep -qx 'setcursor default 24' "$home/hyprctl-calls" || fail "hook: the live cursor was not put back"
+grep -qxF 'eval hl.env("XCURSOR_THEME", "default")' "$home/hyprctl-calls" || fail "hook: XCURSOR_THEME still names our cursor after leaving"
 # back again, then leave with a value the user changed since: it stays
 expect "hook: omadows again" run bash "$hook" omadows-light
 [[ $(gs cursor-theme) == Omadows-Cursors && $(cat "$home/.local/state/omadows/appearance/prev-cursor-theme") == default ]] || fail "hook: second apply recorded one of ours"
@@ -184,6 +186,30 @@ expect "hook: first Omadows switch" run bash "$hook" omadows
 echo omadows >"$home/.local/state/omarchy/current/theme.name"
 expect "uninstall with an Omadows theme active" run "$root/uninstall.sh"
 [[ $(snapshot) == "$stock" ]] || fail "uninstall (active): settings not back: $(snapshot)"
+
+# ---- appearance-skip: the owner leaves parts out (gtk icons cursor font); the rest is applied as before
+new_home s omadows-light
+mkdir -p "$home/.config/omadows"
+printf '# keep my icons and cursor\nicons, cursor\n' >"$home/.config/omadows/appearance-skip"
+expect "install --appearance with a skip file" run "$root/install.sh" --appearance
+[[ $(snapshot) == 'Omadows-Light|Adwaita|default|Selawik 11|Adwaita|Selawik' ]] || fail "skip icons,cursor: wrong result: $(snapshot)"
+[[ ! -e $home/.local/state/omadows/appearance/cursor ]] || fail "skip cursor: left the file that puts our cursor in the session environment"
+[[ ! -e $home/.local/state/omadows/appearance/prev-icon-theme && ! -e $home/.local/state/omadows/appearance/prev-cursor-theme ]] || fail "skip: recorded a setting it does not touch"
+[[ -f $home/.local/state/omadows/appearance/prev-gtk-theme ]] || fail "skip: did not record the gtk theme it sets"
+[[ ! -e $home/hyprctl-calls ]] || fail "skip cursor: still switched the live cursor: $(cat "$home/hyprctl-calls")"
+[[ -f $home/.local/share/icons/Omadows-Win11/.omadows ]] || fail "skip: the icon theme should stay installed for when the file is removed"
+# take icons out of the skip list: the next switch applies them, and the cursor file comes back
+printf 'font\n' >"$home/.config/omadows/appearance-skip"
+expect "hook with a changed skip file" run bash "$hook" omadows-light
+[[ $(snapshot) == 'Omadows-Light|Omadows-Win11|Omadows-Cursors|Adwaita Sans 11|Omadows-Win11|Adwaita Sans' ]] || fail "skip font: wrong result: $(snapshot)"
+[[ $(cat "$home/.local/state/omadows/appearance/cursor") == Omadows-Cursors ]] || fail "skip: cursor file not back once the cursor is no longer skipped"
+# a part skipped after it was applied goes back to the owner's value at the next switch
+printf 'gtk icons\n' >"$home/.config/omadows/appearance-skip"
+expect "hook, skipping what was applied" run bash "$hook" omadows-light
+[[ $(snapshot) == 'Adwaita|Adwaita|Omadows-Cursors|Selawik 11|Adwaita|Selawik' ]] || fail "skip gtk,icons after applying: wrong result: $(snapshot)"
+expect "uninstall with a skip file" run "$root/uninstall.sh"
+[[ $(snapshot) == "$stock" ]] || fail "skip: uninstall did not leave the stock values: $(snapshot)"
+[[ -f $home/.config/omadows/appearance-skip ]] || fail "uninstall: removed the owner's appearance-skip"
 
 # ---- no desktop session (no D-Bus): files only, no error, nothing set
 new_home c omadows-light

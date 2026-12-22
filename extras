@@ -2,6 +2,7 @@
 # The opt-in extras of the Omadows look, one name each, turned on and off on their own:
 #   floating    new windows float (Windows-style titlebars, drag, snap); the earlier workspace layout comes back on off
 #   appearance  a Fluent GTK theme, Win11 icons, a Fluent cursor and the Selawik font, applied while an Omadows theme is active
+#               (parts you do not want: words gtk icons cursor font in ~/.config/omadows/appearance-skip)
 #   taskbar     StartBar set up like the Windows 11 taskbar
 #   taskview    the Win+Tab Task View: the shell plugin omaview (its own repo), fetched at a pinned commit (taskview/omaview.conf)
 #   topbar      Omarchy's top bar without the network, bluetooth, audio and tray icons that StartBar's Quick Settings and tray overflow show

@@ -42,7 +42,9 @@ rm -f "$state/previous-theme" "$state/accent.json"   # the themes, with the acce
 "$here/appearance/omadows-appearance" --remove-assets
 rmdir "$state" 2>/dev/null || true
 
-# The keys lived in the theme folders. Your no-keys file, if you made one, is yours: it stays.
-if [[ -e ${XDG_CONFIG_HOME:-$HOME/.config}/omadows/no-keys ]]; then
-  echo "kept ${XDG_CONFIG_HOME:-$HOME/.config}/omadows/no-keys (delete it to forget it)"
-fi
+# The keys lived in the theme folders. Your no-keys and appearance-skip files, if you made them, are yours: they stay.
+for kept in no-keys appearance-skip; do
+  if [[ -e ${XDG_CONFIG_HOME:-$HOME/.config}/omadows/$kept ]]; then
+    echo "kept ${XDG_CONFIG_HOME:-$HOME/.config}/omadows/$kept (delete it to forget it)"
+  fi
+done

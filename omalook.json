@@ -45,7 +45,7 @@
       },
       {
         "name": "appearance",
-        "description": "Fluent GTK theme, Win11 icons, cursor and font in apps (downloads pinned assets once)",
+        "description": "Fluent GTK theme, Win11 icons, cursor and font in apps (downloads pinned assets once; leave parts out with words in ~/.config/omadows/appearance-skip)",
         "default": true
       },
       {
