@@ -24,8 +24,12 @@ omadows uses no Microsoft wallpaper, font, icon, sound or logo; the name only sa
 ```bash
 git clone <this repo>
 cd omadows
-./install.sh
+./install.sh --floating   # without --floating, your workspace layout is left alone
 ```
+
+`--floating` makes windows float by default, as in Windows: titlebars, dragging and snapping only apply to
+floating windows. It sets Omarchy's default workspace layout (Appearance > Workspace Layout); `uninstall.sh`
+puts the earlier one back. Workspaces with windows on them keep their current layout.
 
 It copies `omadows` and `omadows-light` into `~/.config/omarchy/themes/`, and refuses to overwrite a folder of
 that name that it did not make. It does not switch theme. Do that with:
