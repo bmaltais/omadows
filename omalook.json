@@ -34,6 +34,11 @@
         "default": true
       },
       {
+        "name": "topbar",
+        "description": "Omarchy's top bar loses the network, bluetooth and audio icons that StartBar's Quick Settings shows (only with a StartBar that has Quick Settings)",
+        "default": true
+      },
+      {
         "name": "appearance",
         "description": "Fluent GTK theme, Win11 icons, cursor and font in apps (downloads pinned assets once)",
         "default": true

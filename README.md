@@ -21,6 +21,8 @@ omadows uses no Microsoft wallpaper, font, icon, sound or logo; the name only sa
   Selawik UI font. See [Inside apps](#inside-apps).
 - **Taskbar** (opt-in, `--taskbar`): [StartBar](https://github.com/bmaltais/StartBar) set up like the Windows 11
   taskbar, and a tap of Super for its Start menu (Omadows' or StartBar's own). See [Taskbar](#taskbar).
+- **Top bar** (opt-in, `--topbar`): with StartBar's Quick Settings on the taskbar, Omarchy's top bar drops the network,
+  bluetooth and audio icons it would show twice. See [Top bar](#top-bar).
 - **Alt+Tab** (opt-in, `--switcher`): a Windows 11-style window switcher, a card with one tile per window, in place
   of Omarchy's blind focus cycling. See [Alt+Tab](#alttab).
 - **Keys**: see below.
@@ -30,15 +32,15 @@ omadows uses no Microsoft wallpaper, font, icon, sound or logo; the name only sa
 ```bash
 git clone <this repo>
 cd omadows
-./install.sh --floating --appearance --taskbar --switcher   # all four are opt-in; without them nothing else of yours is changed
+./install.sh --floating --appearance --taskbar --topbar --switcher   # all five are opt-in; without them nothing else of yours is changed
 ```
 
 `--floating` makes windows float by default, as in Windows: titlebars, dragging and snapping only apply to
 floating windows. It sets Omarchy's default workspace layout (Appearance > Workspace Layout); `uninstall.sh`
 puts the earlier one back. Workspaces with windows on them keep their current layout.
 
-`--appearance` is described under [Inside apps](#inside-apps), `--taskbar` under [Taskbar](#taskbar), `--switcher`
-under [Alt+Tab](#alttab).
+`--appearance` is described under [Inside apps](#inside-apps), `--taskbar` under [Taskbar](#taskbar), `--topbar` under
+[Top bar](#top-bar), `--switcher` under [Alt+Tab](#alttab).
 
 It copies `omadows` and `omadows-light` into `~/.config/omarchy/themes/`, and refuses to overwrite a folder of
 that name that it did not make. It does not switch theme. Do that with:
@@ -138,6 +140,33 @@ opens the Quick Settings flyout. Like every other key it is recorded and put bac
 `~/.local/state/omadows/taskbar.json`; running it again does not record the preset as the original.
 `uninstall.sh` puts each key back, or deletes it if it was absent, but only where the current value is still the
 preset's: a value you changed since is left alone and reported.
+
+## Top bar
+
+StartBar's Quick Settings (Status button at the right end of the taskbar, see [Taskbar](#taskbar)) shows network,
+volume and battery, which Omarchy's top bar shows too. `./install.sh --topbar` (`./extras on topbar`; run after
+`--taskbar`, which is what sets `showQuickSettings`) takes these three widgets off the top bar's layout in
+`~/.config/omarchy/shell.json`, from whichever section holds them:
+
+- `omarchy.network`, `omarchy.bluetooth` and `omarchy.audio`.
+
+It does this only while StartBar's entry has `showQuickSettings` set to `true`; with Quick Settings off, or with a
+StartBar that does not have it, it changes nothing and says so. Everything else stays where it is, in the same order:
+**`omarchy.power` (the power menu and profiles), `omarchy.tray`, `omarchy.monitor`**, the clock, and every other widget.
+They are kept because Quick Settings does not replace them (it is network, volume, battery, brightness and tiles; it has
+no power menu, tray or system monitor).
+
+**Undo.** Each removed widget's section, index and whole entry (with its options) are recorded in
+`~/.local/state/omadows/topbar.json`. `uninstall.sh` and `./extras off topbar` put each back at that section and index
+(or last, when the section is now shorter), except one you have put back on the bar yourself, which stays where you put
+it (reported). Entries omadows did not remove are never touched. A second run changes nothing, and it works in either
+order with `--taskbar`: if you turn Quick Settings off later, the top bar entries stay removed (`./extras status topbar`
+says so) until `./extras off topbar`. A `shell.json` that is not valid JSON is refused and left as it is; the file is
+written through a temporary file that replaces it, the way Omarchy's own `omarchy bar` commands do (Omarchy has no
+`omarchy bar remove`, so this edits the file).
+
+**To keep the top bar icons**, leave out `--topbar`, or with omalook: `omalook set windows --extras floating,taskbar,appearance,switcher`
+(the default list includes `topbar`); `./extras off topbar` puts them back at once, and `omalook set stock` does too.
 
 ## Alt+Tab
 
@@ -245,11 +274,11 @@ the install refuses to start over it.
 
 ## Extras on their own
 
-The four flags are the same four extras that `./extras` turns on and off one by one, without touching the theme
+The five flags are the same five extras that `./extras` turns on and off one by one, without touching the theme
 folders:
 
 ```bash
-./extras on floating taskbar      # or: appearance, switcher, all
+./extras on floating taskbar      # or: appearance, topbar, switcher, all
 ./extras off taskbar              # each puts its own earlier values back
 ./extras status                   # one line per extra: "NAME off", "NAME on ours" or "NAME on"
 ./extras previous-theme           # the theme install.sh recorded as the one to go back to
@@ -293,14 +322,14 @@ the theme), but never switched on or off by omadows. `lua/omadows_keys.lua` hold
   workspace (Omarchy can float a whole workspace: see its layout toggle, now on Super+Shift+L).
 - Microsoft Edge and Chrome need "Use system title bar and borders" in their settings to get a titlebar.
 - The font fallback chain relies on the titlebar plugin handing the name to Pango, which reads a comma list.
-- Not done: Qt widget styling, libadwaita theming (above), a tray or Quick Settings, File Explorer or Settings clones. See StartBar for the taskbar and Start menu.
+- Not done: Qt widget styling, libadwaita theming (above), a tray (Quick Settings is StartBar's), File Explorer or Settings clones. See StartBar for the taskbar and Start menu.
 
 ## Testing
 
 `scripts/check` runs in a few seconds and needs no compositor: Lua syntax, unit tests of both Lua modules against
 a mock of Hyprland, palette and contrast checks, wallpaper sizes, the terminal files against Omarchy's own
 templates, and install / reinstall / refuse-foreign / uninstall in scratch homes, `--appearance` included (fake
-pinned archives, a stub `gsettings`, `curl` and `hyprctl`; no network) and `--taskbar` (a fixture `shell.json`) and `--switcher` (stub `omarchy` and `omarchy-shell`), the Alt+Tab keys against the mock
+pinned archives, a stub `gsettings`, `curl` and `hyprctl`; no network) and `--taskbar` and `--topbar` (a fixture `shell.json`) and `--switcher` (stub `omarchy` and `omarchy-shell`), the Alt+Tab keys against the mock
 and the switcher's logic under Node (`tests/switcher_model.test.js`). It never touches your real `~/.config`,
 `~/.local` or settings. What it cannot show is how the result looks on a real desktop, or that a tap of Super fires the Start menu there.
 

@@ -9,6 +9,8 @@
 # --taskbar sets up StartBar like the Windows 11 taskbar (centred icons, clock, snap layouts, grouped windows,
 # 85% opacity, bottom edge) by setting eight keys (up to ten with a StartBar that has the Super tap and the Quick Settings flyout) of its entry in ~/.config/omarchy/shell.json; it never
 # creates the file or the entry. Each earlier value is recorded and uninstall.sh puts it back.
+# --topbar takes Omarchy's network, bluetooth and audio widgets off the top bar while StartBar's Quick Settings (set by
+# --taskbar) shows the same icons; each one's place is recorded and uninstall.sh puts it back (taskbar/omadows-topbar).
 # --switcher installs the Alt+Tab window switcher (plugin-switcher/, a shell plugin) into ~/.config/omarchy/plugins and
 # enables it. The themes take Alt+Tab for it only while it is installed and enabled; uninstall.sh disables and removes it.
 # --files-only installs the theme folders and nothing else: no extras, no hints. The extras are turned on and off
@@ -19,6 +21,7 @@ set -eu
 floating=0
 appearance=0
 taskbar=0
+topbar=0
 switcher=0
 files_only=0
 for arg in "$@"; do
@@ -26,9 +29,10 @@ for arg in "$@"; do
     --floating) floating=1 ;;
     --appearance) appearance=1 ;;
     --taskbar) taskbar=1 ;;
+    --topbar) topbar=1 ;;
     --switcher) switcher=1 ;;
     --files-only) files_only=1 ;;
-    *) echo "usage: install.sh [--floating] [--appearance] [--taskbar] [--switcher] | --files-only" >&2; exit 1 ;;
+    *) echo "usage: install.sh [--floating] [--appearance] [--taskbar] [--topbar] [--switcher] | --files-only" >&2; exit 1 ;;
   esac
 done
 
@@ -99,6 +103,13 @@ if ((taskbar)); then
 else
   echo
   echo "For StartBar set up like the Windows 11 taskbar, run: ./install.sh --taskbar"
+fi
+
+if ((topbar)); then
+  "$here/extras" on topbar
+else
+  echo
+  echo "For the top bar without the icons StartBar's Quick Settings already shows, run: ./install.sh --taskbar --topbar"
 fi
 
 if ((switcher)); then
