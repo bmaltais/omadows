@@ -29,6 +29,7 @@ Item {
   property int pendingH: 0
   property int pendingV: 0
   property int pendingFinal: 0
+  property bool luaEnded: false               // the end of this session came from Lua's own keys: it knows already
   property string screenName: ""
   property int monitorId: -1
   property var unsetAnimations: []
@@ -57,7 +58,7 @@ Item {
     root.pendingH += result.change.dh
     root.pendingV += result.change.dv
     idle.restart()
-    if (result.change.final !== 0) root.pendingFinal = result.change.final
+    if (result.change.final !== 0) { root.pendingFinal = result.change.final; root.luaEnded = true }
     root.settle()
   }
 
@@ -70,6 +71,7 @@ Item {
     root.pendingH = 0
     root.pendingV = 0
     root.pendingFinal = 0
+    root.luaEnded = false
     root.items = []
     root.screenName = monitor ? monitor.name : ""
     root.monitorId = monitor ? monitor.id : -1
@@ -91,7 +93,13 @@ Item {
     if (chosen) root.focusWindow(chosen)
   }
 
+  // A session the plugin ends on its own (a click, the idle limit, no windows) is told to Lua, which drops the arrow and
+  // Escape keys at once instead of at the release of Alt (omadows_switcher.lua). If the message is lost, Alt's release and
+  // Lua's own timeout still do it.
   function end() {
+    if (root.open && !root.luaEnded && root.seen.session > 0) {
+      Hyprland.dispatch('o.omadows_switcher_end(' + Math.floor(root.seen.session) + ')')
+    }
     root.open = false
     showDelay_.stop()
     idle.stop()

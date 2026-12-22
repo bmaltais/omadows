@@ -6,6 +6,10 @@
 -- plugin-switcher/SwitcherModel.js). The plugin's card never takes the keyboard, so a bug or a hang there cannot leave the
 -- keyboard grabbed. The arrow and Escape keys are bound only while a session is open, and the idle timeout below ends a
 -- session that nobody finishes (and drops those keys) even if the plugin is dead.
+--
+-- The other way round, the plugin tells Lua when it ends a session on its own (a click on a tile or beside the card): it
+-- dispatches `o.omadows_switcher_end(SESSION)`, which drops the steering keys at once. That message may be lost or late,
+-- so it only ever hastens what Alt's release and the idle timeout would do anyway.
 
 local M = {}
 
@@ -28,7 +32,7 @@ local function alive(handle)
   return handle ~= nil and tostring(handle) ~= "HL.Keybind(expired)"
 end
 
--- Makes the actions the keys run: `tab(direction)`, `release()` and `cancel()`. `exec` runs a shell command. The steering
+-- Makes the actions the keys run: `tab(direction)`, `release()` and `cancel()`, and `ended(session)` for the plugin. `exec` runs a shell command. The steering
 -- keys are bound here once, off, and switched on only while a session is open: nothing is bound or unbound mid-session.
 function M.new(exec)
   local s = { active = false, session = 0, n = 0, h = 0, v = 0, counter = 0, generation = 0 }
@@ -92,6 +96,14 @@ function M.new(exec)
   end
   function actions.release() finish(1) end
   function actions.cancel() finish(2) end
+  -- The plugin ended this session itself: no message back, it knows. A session id that is not the open one is a late
+  -- message about an old session and does nothing; so does a second one.
+  function actions.ended(session)
+    if not s.active or s.session ~= session then return end
+    s.active = false
+    s.generation = s.generation + 1
+    steer()
+  end
   actions.state = s
   return actions
 end
@@ -99,6 +111,11 @@ end
 -- Binds the keys. `take` is omadows_keys.lua's: it unbinds Omarchy's own key first and leaves one the user binds.
 function M.apply(take)
   local actions = M.new(hl.exec_cmd)
+  -- `hyprctl dispatch 'o.omadows_switcher_end(SESSION)'`, the way Omarchy's own helpers are dispatched: an expression that
+  -- returns the function to run (a reload binds a new one over this).
+  o.omadows_switcher_end = function(session)
+    return function() actions.ended(session) end
+  end
   -- The card is drawn a little see-through; Hyprland blurs what is behind it (as for Omarchy's glassy dock), and it appears
   -- at once, as a key press should.
   if hl.layer_rule then

@@ -248,8 +248,9 @@ is Omarchy's.
 **Undo.** `uninstall.sh` disables and removes the plugin (only a folder with the `.omadows` marker; a foreign folder of the
 same name is never touched, and `install.sh --switcher` refuses to start over one). The keys go with the themes.
 
-**Limits.** Clicking a tile (or beside the card) ends the session in the plugin, but Hyprland still counts Alt as held
-until you let go, so the arrow keys and Escape stay taken for those moments. Windows of other monitors are not listed. The blur
+**Limits.** Clicking a tile (or beside the card) ends the session in the plugin, which tells Hyprland's side at once
+(`o.omadows_switcher_end(SESSION)`), so the arrow keys and Escape are free again right away; if that message is lost,
+they are free again when Alt is let go, or after the 15 s timeout. Windows of other monitors are not listed. The blur
 behind the card needs Hyprland's blur on, as the themes set it.
 
 ## Win+Tab
