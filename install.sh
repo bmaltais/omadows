@@ -3,14 +3,21 @@
 # update. It does not switch theme; it prints the commands that do. Needs no root.
 # --floating also makes new windows float (Windows-style: titlebars, drag, snap), the way Omarchy's
 # Appearance > Workspace Layout does; uninstall.sh puts the earlier default back.
+# --appearance also gives apps the look inside: a Fluent GTK theme, Win11 icons, a Fluent cursor and the Selawik
+# font, fetched from GitHub at pinned, checksummed versions into ~/.local/share. It is applied while an Omadows
+# theme is active, and your own values come back when you leave it or run uninstall.sh.
+# (OMADOWS_ASSETS_CONF points at another pins file; the tests use it.)
 set -eu
 
 floating=0
-case ${1:-} in
-  "") ;;
-  --floating) floating=1 ;;
-  *) echo "usage: install.sh [--floating]" >&2; exit 1 ;;
-esac
+appearance=0
+for arg in "$@"; do
+  case $arg in
+    --floating) floating=1 ;;
+    --appearance) appearance=1 ;;
+    *) echo "usage: install.sh [--floating] [--appearance]" >&2; exit 1 ;;
+  esac
+done
 
 here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 dest=$HOME/.config/omarchy/themes
@@ -51,6 +58,27 @@ active=$(cat "$HOME/.local/state/omarchy/current/theme.name" 2>/dev/null || true
 if [[ -n $active && ! -f $dest/$active/$marker ]]; then
   mkdir -p "$state"
   echo "$active" >"$state/previous-theme"
+fi
+
+hook=$HOME/.config/omarchy/hooks/theme-set.d/omadows-appearance
+if ((appearance)); then
+  # The hook file is Omarchy's way to run something after a theme switch. One that is not ours stays.
+  if [[ -e $hook ]] && ! grep -qx '# omadows-appearance' "$hook"; then
+    echo "install: $hook exists and is not omadows'; not touching it." >&2
+    exit 1
+  fi
+  "$here/appearance/omadows-appearance" --install-assets "${OMADOWS_ASSETS_CONF:-$here/appearance/assets.conf}"
+  mkdir -p "$(dirname "$hook")"
+  cp "$here/appearance/omadows-appearance" "$hook"
+  bash "$hook" --record
+  if [[ -n $active && -f $dest/$active/$marker ]]; then
+    bash "$hook" "$active" && echo "applied the look for $active"
+  else
+    echo "The look is applied when you switch to an Omadows theme."
+  fi
+else
+  echo
+  echo "For the look inside apps (GTK theme, icons, cursor, font), run: ./install.sh --appearance"
 fi
 
 if ((floating)); then

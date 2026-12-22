@@ -3,6 +3,7 @@
 # the theme that was active when you installed; if that fails, nothing is removed.
 set -eu
 
+here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 dest=$HOME/.config/omarchy/themes
 state=${XDG_STATE_HOME:-$HOME/.local/state}/omadows
 marker=.omadows
@@ -45,6 +46,16 @@ if [[ -f $state/previous-layout ]]; then
     echo "uninstall: could not set the layout back to $previous_layout; run: omarchy hyprland workspace layout default $previous_layout" >&2
   fi
 fi
+
+# The look inside apps (install.sh --appearance): your values back where they are still ours, then the
+# hook, the GTK theme, icons, cursor and font go. A hook that is not ours stays.
+hook=$HOME/.config/omarchy/hooks/theme-set.d/omadows-appearance
+"$here/appearance/omadows-appearance" --restore
+if [[ -f $hook ]] && grep -qx '# omadows-appearance' "$hook"; then
+  rm -f "$hook"
+  echo "removed $hook"
+fi
+"$here/appearance/omadows-appearance" --remove-assets
 rmdir "$state" 2>/dev/null || true
 
 # The keys lived in the theme folders. Your no-keys file, if you made one, is yours: it stays.

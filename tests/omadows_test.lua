@@ -109,6 +109,32 @@ expect("no plugin: stock path, no error", pcall(w.modes.apply) and w.apply_calls
 expect("renamed apply: no error", pcall(world({ no_apply = true }).omadows.apply, tokens))
 expect("missing module: no error", pcall(world({ no_modes = true }).omadows.apply, tokens))
 
+-- ---------------------------------------------------------------- the cursor theme (install.sh --appearance)
+local state_home = assert(os.getenv("XDG_STATE_HOME"), "XDG_STATE_HOME must be a scratch folder")
+assert(state_home:find("tmp", 1, true), "refusing to run against " .. state_home)
+local cursor_file = state_home .. "/omadows/appearance/cursor"
+local function set_cursor_file(text)
+  os.execute("rm -rf '" .. state_home .. "/omadows' && mkdir -p '" .. state_home .. "/omadows/appearance'")
+  if text then local f = assert(io.open(cursor_file, "w")); f:write(text); f:close() end
+end
+local function cursor_envs(w_opts)
+  local envs = {}
+  local cw = world(w_opts)
+  hl.env = function(name, value) envs[#envs + 1] = name .. "=" .. value end
+  cw.omadows.apply(tokens)
+  return envs
+end
+set_cursor_file(nil)
+expect("cursor: no file, no environment", #cursor_envs() == 0)
+set_cursor_file("Omadows-Cursors\n")
+local envs = cursor_envs()
+expect("cursor: the recorded theme goes into XCURSOR_THEME", #envs == 1 and envs[1] == "XCURSOR_THEME=Omadows-Cursors")
+set_cursor_file("evil; rm -rf ~\n")
+expect("cursor: a name that is not a plain theme name is ignored", #cursor_envs() == 0)
+set_cursor_file("Omadows-Cursors\n")
+expect("cursor: an hl without env is no error", pcall(world().omadows.apply, tokens))
+os.execute("rm -rf '" .. state_home .. "/omadows'")
+
 -- ---------------------------------------------------------------- the keys
 local function keys_world(opts)
   opts = opts or {}

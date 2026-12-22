@@ -17,6 +17,8 @@ omadows uses no Microsoft wallpaper, font, icon, sound or logo; the name only sa
   light ones are solid.
 - **Wallpapers**: two abstract blue "blooms" per theme, drawn for this project (`scripts/make-wallpapers.py`).
 - **Fonts**: the titlebar uses Selawik, else Inter, else Noto Sans, else the system sans-serif. Nothing is bundled.
+- **Inside apps** (opt-in, `--appearance`): a Fluent GTK theme, Win11-style icons, a white Fluent cursor and the
+  Selawik UI font. See [Inside apps](#inside-apps).
 - **Keys**: see below.
 
 ## Install
@@ -24,12 +26,14 @@ omadows uses no Microsoft wallpaper, font, icon, sound or logo; the name only sa
 ```bash
 git clone <this repo>
 cd omadows
-./install.sh --floating   # without --floating, your workspace layout is left alone
+./install.sh --floating --appearance   # both are opt-in; without them nothing else of yours is changed
 ```
 
 `--floating` makes windows float by default, as in Windows: titlebars, dragging and snapping only apply to
 floating windows. It sets Omarchy's default workspace layout (Appearance > Workspace Layout); `uninstall.sh`
 puts the earlier one back. Workspaces with windows on them keep their current layout.
+
+`--appearance` is described under [Inside apps](#inside-apps).
 
 It copies `omadows` and `omadows-light` into `~/.config/omarchy/themes/`, and refuses to overwrite a folder of
 that name that it did not make. It does not switch theme. Do that with:
@@ -69,9 +73,51 @@ mkdir -p ~/.config/omadows && touch ~/.config/omadows/no-keys
 The keys are loaded by the themes, so switching to another theme brings Omarchy's keys back, and
 uninstalling removes them.
 
+## Inside apps
+
+`./install.sh --appearance` (it needs `curl`, `tar`, `unzip` and `gtk-update-icon-cache`) fetches four things
+from GitHub, each at a pinned commit or release and checked against a sha256 in `appearance/assets.conf`, and puts
+them under `~/.local/share`. Nothing is bundled here because they are GPL (or OFL): see `CREDITS.md`.
+
+| What | Name once installed | Set through |
+| --- | --- | --- |
+| [Fluent](https://github.com/vinceliuice/Fluent-gtk-theme) GTK theme, light and dark | `Omadows-Light`, `Omadows-Dark` | gsettings `gtk-theme` |
+| [Win11](https://github.com/yeyushengfan258/Win11-icon-theme) icons, for light and dark UIs | `Omadows-Win11`, `Omadows-Win11-dark` | gsettings `icon-theme`, and the icon theme of qtengine (Qt apps) |
+| [Fluent](https://github.com/vinceliuice/Fluent-icon-theme) cursors, the white arrow | `Omadows-Cursors` | gsettings `cursor-theme`, `hyprctl setcursor` (live), and `XCURSOR_THEME` for the next login |
+| [Selawik](https://github.com/microsoft/Selawik) font | `Selawik` | gsettings `font-name`, and the font of qtengine |
+
+**When it applies.** Omarchy sets `gtk-theme` and `icon-theme` to Adwaita on every `omarchy theme set`, so a
+setting made once would not last. omadows puts one file in Omarchy's `theme-set` hook folder
+(`~/.config/omarchy/hooks/theme-set.d/omadows-appearance`), which runs after Omarchy's own step. Switching to
+`omadows` or `omadows-light` sets the look (light or dark to match the theme); switching to any other theme puts
+your own cursor and font back, and Omarchy puts its Adwaita values back itself. If an Omadows theme is already
+active, `install.sh --appearance` applies it at once; otherwise it applies when you switch.
+
+**Undo.** `install.sh --appearance` records your value of each setting the first time (in
+`~/.local/state/omadows/appearance/`). `uninstall.sh` puts those exact values back, but only where the current value
+is still an omadows one: a theme or cursor you picked since is left alone. It then deletes the hook and the
+folders it installed, which carry a `.omadows` marker; a folder of the same name without one is never touched, and
+the install refuses to start over it.
+
+**What it does not do.**
+- **libadwaita (GTK4) apps** such as GNOME Disks keep Adwaita. libadwaita ignores `gtk-theme`; the only way to
+  theme it is to overwrite `~/.config/gtk-4.0/gtk.css`, which is yours, and a stylesheet written for another
+  libadwaita can break layouts. A half-working theme is worse than none, so that part is left out. Plain GTK3 and
+  GTK4 apps use the Fluent theme. The CSS parses cleanly with this machine's GTK 3.24 and 4.24; how it looks is not
+  tested here.
+- **Qt widgets** keep Omarchy's qtengine style (Fusion in the theme's own colours). Kvantum is not part of Omarchy; a Fluent theme for it exists
+  in the AUR but needs a package and a style change, so it is left out. Qt apps (Files, the dock, StartBar) get the icon theme and font, so the dock may show Win11 icons where
+  Win11 has one for an app, instead of the icon set chosen with `omarchy icons`.
+- **Omarchy's own apps** (the shell, Files, terminals) already follow the Omarchy theme colours; this may change their
+  icons and font (through qtengine), not their colours. Not seen on a real desktop.
+- The cursor of a program started after you leave an Omadows theme may stay Windows-like until you log in again,
+  because the cursor name is in the session environment (Hyprland cannot unset one).
+- The cursors and icons are Fluent and Win11 styles, not a copy of the Windows ones. They have no icon for some
+  apps (Ghostty, btop); those keep Omarchy's or their own.
+
 ## Update
 
-`git pull && ./install.sh`, then `omarchy theme set omadows` again to load it. (`omarchy theme set` on the
+`git pull && ./install.sh` (with the same flags), then `omarchy theme set omadows` again to load it. (`omarchy theme set` on the
 theme in use also moves to its next wallpaper.)
 
 ## Undo
@@ -99,14 +145,15 @@ the theme), but never switched on or off by omadows. `lua/omadows_keys.lua` hold
   workspace (Omarchy can float a whole workspace: see its layout toggle, now on Super+Shift+L).
 - Microsoft Edge and Chrome need "Use system title bar and borders" in their settings to get a titlebar.
 - The font fallback chain relies on the titlebar plugin handing the name to Pango, which reads a comma list.
-- Not done: a tray or Quick Settings, File Explorer or Settings clones. See StartBar for the taskbar and Start menu.
+- Not done: Qt widget styling, libadwaita theming (above), a tray or Quick Settings, File Explorer or Settings clones. See StartBar for the taskbar and Start menu.
 
 ## Testing
 
-`scripts/check` runs in about a second and needs no compositor: Lua syntax, unit tests of both Lua modules against
+`scripts/check` runs in a few seconds and needs no compositor: Lua syntax, unit tests of both Lua modules against
 a mock of Hyprland, palette and contrast checks, wallpaper sizes, the terminal files against Omarchy's own
-templates, and install / reinstall / refuse-foreign / uninstall in scratch homes. It never touches your real
-`~/.config`. What it cannot show is how the result looks on a real desktop.
+templates, and install / reinstall / refuse-foreign / uninstall in scratch homes, `--appearance` included (fake
+pinned archives, a stub `gsettings`, `curl` and `hyprctl`; no network). It never touches your real `~/.config`,
+`~/.local` or settings. What it cannot show is how the result looks on a real desktop.
 
 `scripts/make-wallpapers.py` (python3, numpy, ImageMagick) draws the wallpapers again.
 

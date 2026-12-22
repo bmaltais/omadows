@@ -137,8 +137,22 @@ local function wrap_titlebars(t)
   end
 end
 
+-- install.sh --appearance leaves the name of its cursor theme in a file. Hyprland takes its cursor from the
+-- environment when it starts (and copies it to gsettings), so a login into an Omadows theme needs it there.
+-- The switch itself is done live by the theme-set hook (appearance/omadows-appearance); this only makes it stick.
+local function cursor_env()
+  if type(hl.env) ~= "function" then return end
+  local state = os.getenv("XDG_STATE_HOME") or ((os.getenv("HOME") or "") .. "/.local/state")
+  local file = io.open(state .. "/omadows/appearance/cursor", "r")
+  if not file then return end
+  local name = file:read("l")
+  file:close()
+  if name and name:match("^[%w_.-]+$") then hl.env("XCURSOR_THEME", name) end
+end
+
 function M.apply(t)
   look(t)
+  cursor_env()
   wrap_titlebars(t)
 end
 

@@ -28,11 +28,29 @@ photographed or taken from another work. They are released under the repo's MIT 
 - The palettes are original, chosen to feel like Windows 11's neutral surfaces and blue accent. They
   are not copied from Windows Terminal's schemes or from any Microsoft file.
 
+## Downloaded by `install.sh --appearance`
+
+None of this is in the repo or copied into it: `install.sh --appearance` fetches each file from GitHub at a pinned
+commit or release, checks its sha256 against `appearance/assets.conf`, and installs it under `~/.local/share`
+(`uninstall.sh` removes it). These are other people's works under their own licences; omadows only uses them.
+
+| What | Source | Licence | Pinned |
+| --- | --- | --- | --- |
+| GTK theme (`Omadows-Light`, `Omadows-Dark`; Fluent, the files copied as they are) | [vinceliuice/Fluent-gtk-theme](https://github.com/vinceliuice/Fluent-gtk-theme) | GPL-3.0 | commit `7a49a46` (2026-08-17) |
+| Icon theme (`Omadows-Win11`, `-dark`; the upstream installer is run, then the name and fallback lines of `index.theme` are edited) | [yeyushengfan258/Win11-icon-theme](https://github.com/yeyushengfan258/Win11-icon-theme), made from [Yaru](https://github.com/ubuntu/yaru) | GPL-3.0 | commit `a5b460a` (2025-11-14) |
+| Cursor theme (`Omadows-Cursors`; the white arrow set, `cursors/dist-dark`) | [vinceliuice/Fluent-icon-theme](https://github.com/vinceliuice/Fluent-icon-theme), after [capitaine-cursors](https://github.com/keeferrourke/capitaine-cursors) and Qogir | GPL-3.0 | commit `c8a244f` (2026-08-30) |
+| UI font Selawik | [microsoft/Selawik](https://github.com/microsoft/Selawik) | SIL OFL 1.1 (not MIT) | release 1.01 |
+
+The Win11 icons and the cursors are drawn in the spirit of Windows 11 by their authors; they are not files taken
+from Windows. omadows has not checked them against Microsoft's artwork, and does not vouch for them beyond their
+own licence statements.
+
 ## Fonts
 
-None is bundled. The titlebar asks for Selawik, then Inter, then Noto Sans, then the system sans-serif, and
-uses the first one installed. Selawik is Microsoft's open-source (SIL OFL) metric-compatible stand-in for Segoe
-UI; if you want it, install it yourself. No Segoe font is used or named by any file that ships.
+The titlebar asks for Selawik, then Inter, then Noto Sans, then the system sans-serif, and uses the first one
+installed. Selawik is Microsoft's open-source (SIL OFL) metric-compatible stand-in for Segoe UI;
+`install.sh --appearance` installs it (above), otherwise install it yourself. No Segoe font is used or named by any
+file that ships.
 
 ## Not used
 

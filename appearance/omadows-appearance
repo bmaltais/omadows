@@ -1,0 +1,300 @@
+#!/bin/bash
+# omadows-appearance
+# The look inside apps: a Fluent GTK theme, Win11 icons, a Fluent cursor, the Selawik UI font. One file,
+# four jobs, picked by the first argument:
+#   omadows-appearance THEME          Omarchy's theme-set hook (the installed copy of this file). An Omadows
+#                                     theme: apply the look. Any other theme: put the user's own values back.
+#   omadows-appearance --install-assets CONF   fetch (pinned, sha256-checked) and install the assets
+#   omadows-appearance --record                remember the user's own values (once), before anything is changed
+#   omadows-appearance --restore               put the user's own values back, where Omadows' are still set
+#   omadows-appearance --remove-assets         delete what --install-assets installed, and the state
+#
+# Why a hook: `omarchy theme set` rewrites gtk-theme and icon-theme (Adwaita) and the Qt icon theme on every
+# switch, and runs theme-set hooks after that. A hook is the one place that wins, and the one place that
+# knows when the user leaves an Omadows theme.
+# A value is only ever put back if it still is one of Omadows' own, so a change you made since stays.
+set -u
+
+home_state=${XDG_STATE_HOME:-$HOME/.local/state}
+state=$home_state/omadows/appearance
+data=${XDG_DATA_HOME:-$HOME/.local/share}
+config=${XDG_CONFIG_HOME:-$HOME/.config}
+themes_dir=$data/themes
+icons_dir=$data/icons
+fonts_dir=$data/fonts/omadows
+qt_config=$config/qtengine/config.json
+marker=.omadows
+iface=org.gnome.desktop.interface
+
+gtk_names=(Omadows-Light Omadows-Dark)
+icon_names=(Omadows-Win11 Omadows-Win11-dark)
+cursor_name=Omadows-Cursors
+font_family=Selawik
+# What is set, in one list: the gsettings keys, then the two qtengine values.
+keys=(gtk-theme icon-theme cursor-theme font-name qt-icon qt-font)
+
+say() { echo "omadows-appearance: $*" >&2; }
+
+# ---------------------------------------------------------------- reading and writing the settings
+have_session() { command -v gsettings >/dev/null && [[ -n ${DBUS_SESSION_BUS_ADDRESS:-} ]]; }
+
+get() { # get KEY: the value without quotes, empty when it cannot be read
+  case $1 in
+    qt-icon) [[ -f $qt_config ]] && jq -r '.theme.iconTheme // empty' "$qt_config" 2>/dev/null ;;
+    qt-font) [[ -f $qt_config ]] && jq -r '.theme.font.family // empty' "$qt_config" 2>/dev/null ;;
+    *) have_session && gsettings get "$iface" "$1" 2>/dev/null | sed "s/^'//; s/'\$//" ;;
+  esac
+}
+
+put_qt() { # put_qt JQ-PATH VALUE: only that key is written, through a dotfiles symlink, as Omarchy does
+  [[ -f $qt_config ]] || return 0
+  local real
+  real=$(realpath "$qt_config")
+  if jq --arg v "$2" "$1 = \$v" "$real" >"$real.omadows-tmp"; then
+    mv "$real.omadows-tmp" "$real"
+  else
+    rm -f "$real.omadows-tmp"
+    return 1
+  fi
+}
+
+# The running desktop takes the cursor from the compositor, not from gsettings alone.
+cursor_live() {
+  command -v hyprctl >/dev/null && [[ -n ${HYPRLAND_INSTANCE_SIGNATURE:-} ]] || return 0
+  local size
+  size=$(get cursor-size)
+  hyprctl setcursor "$1" "${size:-24}" >/dev/null 2>&1 || true
+}
+
+put() { # put KEY VALUE
+  case $1 in
+    qt-icon) put_qt .theme.iconTheme "$2" ;;
+    qt-font) put_qt .theme.font.family "$2" ;;
+    *)
+      have_session && gsettings set "$iface" "$1" "'$2'"
+      [[ $1 == cursor-theme ]] && cursor_live "$2"
+      ;;
+  esac
+  return 0
+}
+
+# ---------------------------------------------------------------- what is Omadows' and what it wants
+is_ours() { # is_ours KEY VALUE
+  case $1 in
+    gtk-theme) [[ $2 == "${gtk_names[0]}" || $2 == "${gtk_names[1]}" ]] ;;
+    icon-theme | qt-icon) [[ $2 == "${icon_names[0]}" || $2 == "${icon_names[1]}" ]] ;;
+    cursor-theme) [[ $2 == "$cursor_name" ]] ;;
+    font-name | qt-font) [[ $2 == "$font_family" || $2 == "$font_family "* ]] ;;
+  esac
+}
+
+want() { # want KEY MODE: the value Omadows sets
+  local mode=$2 size
+  case $1 in
+    gtk-theme) if [[ $mode == light ]]; then echo "${gtk_names[0]}"; else echo "${gtk_names[1]}"; fi ;;
+    icon-theme | qt-icon) if [[ $mode == light ]]; then echo "${icon_names[0]}"; else echo "${icon_names[1]}"; fi ;;
+    cursor-theme) echo "$cursor_name" ;;
+    font-name)
+      size=$(get font-name | awk '{print $NF}')
+      [[ $size =~ ^[0-9]+$ ]] || size=11
+      echo "$font_family $size"
+      ;;
+    qt-font) echo "$font_family" ;;
+  esac
+}
+
+installed() { # installed KEY VALUE: the asset is there to be used
+  case $1 in
+    gtk-theme) [[ -d $themes_dir/$2/gtk-3.0 ]] ;;
+    icon-theme | qt-icon) [[ -d $icons_dir/$2 ]] ;;
+    cursor-theme) [[ -d $icons_dir/$2/cursors ]] ;;
+    font-name | qt-font) [[ -d $fonts_dir ]] ;;
+  esac
+}
+
+# The user's own value, kept the first time only, and never one of ours.
+record() {
+  local key cur
+  for key in "${keys[@]}"; do
+    [[ -f $state/prev-$key ]] && continue
+    cur=$(get "$key")
+    [[ -n $cur ]] || continue
+    is_ours "$key" "$cur" && continue
+    mkdir -p "$state"
+    printf '%s\n' "$cur" >"$state/prev-$key"
+  done
+}
+
+restore() {
+  local key cur
+  have_session || return 0
+  for key in "${keys[@]}"; do
+    [[ -f $state/prev-$key ]] || continue
+    cur=$(get "$key")
+    is_ours "$key" "$cur" || continue
+    put "$key" "$(<"$state/prev-$key")"
+  done
+}
+
+apply() { # apply THEME: the hook
+  local theme_dir=$HOME/.config/omarchy/themes/$1 mode key value
+  if [[ ! -f $theme_dir/$marker ]]; then
+    restore
+    return 0
+  fi
+  have_session || { say "no desktop session to set the look in; it is applied at the next theme switch"; return 0; }
+  mode=$(sed -n 's/^mode *= *"\(.*\)".*/\1/p' "$theme_dir/colors.toml" 2>/dev/null | head -1)
+  [[ $mode == light ]] || mode=dark
+  record
+  for key in "${keys[@]}"; do
+    value=$(want "$key" "$mode")
+    installed "$key" "$value" || continue
+    [[ -n $(get "$key") || $key != qt-* ]] || continue # qtengine not set up: nothing to write
+    [[ $(get "$key") == "$value" ]] || put "$key" "$value"
+  done
+}
+
+# ---------------------------------------------------------------- the assets
+own_dirs() {
+  printf '%s\n' "${gtk_names[@]/#/$themes_dir/}" "${icon_names[@]/#/$icons_dir/}" "$icons_dir/$cursor_name" "$fonts_dir"
+}
+
+mark() { printf 'Installed by omadows (%s). Removed by omadows uninstall.sh.\n' "$2" >"$1/$marker"; }
+
+fc_refresh() { command -v fc-cache >/dev/null && fc-cache "$data/fonts" >/dev/null 2>&1; return 0; }
+
+install_gtk() { # install_gtk SOURCE-DIR
+  local src=$1 variant dir g
+  for variant in Light Dark; do
+    dir=$themes_dir/Omadows-$variant
+    rm -rf "${dir:?}" && mkdir -p "$dir" || return 1
+    cp "$src/COPYING" "$dir/" || return 1
+    printf '[Desktop Entry]\nType=X-GNOME-Metatheme\nName=Omadows-%s\nComment=Fluent GTK theme by vinceliuice (GPL-3.0), installed by omadows\n\n[X-GNOME-Metatheme]\nGtkTheme=Omadows-%s\n' \
+      "$variant" "$variant" >"$dir/index.theme"
+    for g in 3.0 4.0; do
+      mkdir -p "$dir/gtk-$g" &&
+        cp -R "$src/src/gtk/assets" "$dir/gtk-$g/assets" &&
+        cp -R "$src/src/gtk/scalable" "$dir/gtk-$g/assets/" &&
+        cp "$src/src/gtk/$g/gtk-$variant.css" "$dir/gtk-$g/gtk.css" &&
+        cp "$src/src/gtk/$g/gtk-Dark.css" "$dir/gtk-$g/gtk-dark.css" || return 1
+    done
+    mark "$dir" "Fluent GTK theme, GPL-3.0"
+  done
+}
+
+install_icons() { # install_icons SOURCE-DIR: the upstream script, into the final place (it links by absolute path)
+  local src=$1 name
+  mkdir -p "$icons_dir" || return 1
+  (cd "$src" && bash ./install.sh -d "$icons_dir" -n "${icon_names[0]}" -t default) >/dev/null || return 1
+  for name in "${icon_names[@]}"; do
+    [[ -f $icons_dir/$name/index.theme ]] || return 1
+    # Its Name= is the upstream one; and GTK apps need Adwaita's symbolic icons for what Win11 lacks.
+    sed -i "s/^Name=.*/Name=$name/; s/^Inherits=.*/&,Adwaita/" "$icons_dir/$name/index.theme" || return 1
+    mark "$icons_dir/$name" "Win11 icon theme, GPL-3.0"
+  done
+}
+
+install_cursors() {
+  local src=$1 dir=$icons_dir/$cursor_name
+  rm -rf "${dir:?}" && mkdir -p "$dir" || return 1
+  # dist-dark is the white arrow with a dark outline, which is what Windows draws.
+  cp -a "$src/cursors/dist-dark/." "$dir/" || return 1
+  printf '[Icon Theme]\nName=%s\n' "$cursor_name" >"$dir/index.theme"
+  cp "$src/cursors/LICENSE" "$dir/COPYING" 2>/dev/null || cp "$src/COPYING" "$dir/" || return 1
+  mark "$dir" "Fluent cursors, GPL-3.0"
+}
+
+install_font() {
+  local src=$1
+  rm -rf "${fonts_dir:?}" && mkdir -p "$fonts_dir" || return 1
+  cp "$src"/*.ttf "$fonts_dir/" || return 1
+  mark "$fonts_dir" "Selawik by Microsoft, SIL OFL 1.1, https://github.com/microsoft/Selawik"
+  fc_refresh
+}
+
+# Fetch, check and unpack into WORK (a scratch folder the caller removes), then install.
+install_assets_in() { # install_assets_in CONF WORK
+  local conf=$1 work=$2 tool name url sha got dir
+  local -A urls=() shas=()
+  for tool in curl tar unzip sha256sum gtk-update-icon-cache; do
+    command -v "$tool" >/dev/null || { say "needs $tool (gtk-update-icon-cache is in the gtk3 package)"; return 1; }
+  done
+  while read -r name url sha _; do
+    [[ -z $name || $name == \#* ]] && continue
+    urls[$name]=$url shas[$name]=$sha
+  done <"$conf"
+  for name in fluent-gtk win11-icons fluent-cursors selawik; do
+    [[ -n ${urls[$name]:-} ]] || { say "$conf does not list $name"; return 1; }
+  done
+
+  # A folder of our name that is not ours belongs to somebody: touch nothing.
+  while read -r dir; do
+    if [[ -e $dir && ! -f $dir/$marker ]]; then
+      say "$dir exists and is not an omadows folder; not touching it. Move it, then run this again."
+      return 1
+    fi
+  done < <(own_dirs)
+
+  # Everything is fetched and checked before anything is installed.
+  for name in "${!urls[@]}"; do
+    echo "fetching $name"
+    curl -fsSL --retry 2 -o "$work/$name.download" "${urls[$name]}" || { say "could not fetch ${urls[$name]}"; return 1; }
+    got=$(sha256sum <"$work/$name.download" | cut -d' ' -f1)
+    if [[ $got != "${shas[$name]}" ]]; then
+      say "$name: sha256 is $got, expected ${shas[$name]}. Not installing anything."
+      return 1
+    fi
+    mkdir "$work/$name"
+    if [[ ${urls[$name]} == *.zip ]]; then
+      unzip -q "$work/$name.download" -d "$work/$name" || return 1
+    else
+      tar -xzf "$work/$name.download" -C "$work/$name" --strip-components=1 || return 1
+    fi
+  done
+
+  mkdir -p "$themes_dir" "$icons_dir" "$data/fonts"
+  if ! { install_gtk "$work/fluent-gtk" && install_icons "$work/win11-icons" &&
+    install_cursors "$work/fluent-cursors" && install_font "$work/selawik"; }; then
+    say "install failed half way; removing what it made"
+    while read -r dir; do rm -rf "${dir:?}"; done < <(own_dirs)
+    fc_refresh
+    return 1
+  fi
+  # Tells the theme's Lua which cursor to put in the session environment at login.
+  mkdir -p "$state" && printf '%s\n' "$cursor_name" >"$state/cursor"
+  echo "installed GTK theme, icons, cursor and font"
+}
+
+install_assets() {
+  local work rc
+  work=$(mktemp -d) || return 1
+  install_assets_in "$1" "$work"
+  rc=$?
+  rm -rf "${work:?}"
+  return "$rc"
+}
+
+remove_assets() {
+  local dir
+  while read -r dir; do
+    [[ -e $dir ]] || continue
+    if [[ -f $dir/$marker ]]; then
+      rm -rf "${dir:?}"
+      echo "removed $dir"
+    else
+      say "kept $dir: it is not an omadows folder"
+    fi
+  done < <(own_dirs)
+  fc_refresh
+  rm -rf "${state:?}"
+  rmdir "$home_state/omadows" 2>/dev/null || true
+}
+
+case ${1:-} in
+  --install-assets) install_assets "${2:?usage: omadows-appearance --install-assets CONF}" ;;
+  --record) if have_session; then record; fi ;;
+  --restore) restore ;;
+  --remove-assets) remove_assets ;;
+  "" | --*) echo "usage: omadows-appearance THEME | --install-assets CONF | --record | --restore | --remove-assets" >&2; exit 1 ;;
+  *) apply "$1" ;;
+esac

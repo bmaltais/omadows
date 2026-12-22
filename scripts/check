@@ -22,7 +22,7 @@ done
 
 # ---- the Lua modules against a mock of Hyprland and Omarchy
 mkdir -p "$scratch/cfg"
-(cd "$root" && XDG_CONFIG_HOME="$scratch/cfg" lua tests/omadows_test.lua) || failed=1
+(cd "$root" && XDG_CONFIG_HOME="$scratch/cfg" XDG_STATE_HOME="$scratch/state" lua tests/omadows_test.lua) || failed=1
 
 # ---- palettes
 python3 -I "$root/scripts/check-colors.py" || failed=1
@@ -41,9 +41,19 @@ for t in "$root"/themes/*/; do
 done
 
 # ---- no Microsoft assets or Segoe by name in what ships (README and CREDITS may say what is not used)
-if grep -rliE 'segoe' --exclude='*.jpg' "$root/lua" "$root/themes" "$root/install.sh" "$root/uninstall.sh" | grep -q .; then
+if grep -rliE 'segoe' --exclude='*.jpg' "$root/lua" "$root/themes" "$root/install.sh" "$root/uninstall.sh" "$root/appearance" | grep -q .; then
   fail "Segoe is named in what ships"
 fi
+
+# ---- --appearance downloads: every pin is a commit or a release URL with a sha256, and CREDITS.md names its source
+while read -r name url sha _; do
+  [[ -z $name || $name == \#* ]] && continue
+  [[ $url =~ ^https://github\.com/[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+/(archive/[0-9a-f]{40}\.tar\.gz|releases/download/[^/]+/[^/]+\.zip)$ ]] ||
+    fail "assets.conf: $name is not pinned to a commit or a release on GitHub"
+  [[ $sha =~ ^[0-9a-f]{64}$ ]] || fail "assets.conf: $name has no sha256"
+  repo=$(cut -d/ -f4-5 <<<"$url")
+  grep -q "$repo" "$root/CREDITS.md" || fail "CREDITS.md does not credit $repo"
+done <"$root/appearance/assets.conf"
 
 # ---- terminal files: Omarchy's template output, plus Omadows' see-through lines and nothing else
 omarchy_path=${OMARCHY_PATH:-/usr/share/omarchy}
@@ -73,10 +83,11 @@ grep -qE '^background-opacity = 0\.9[0-9]*$' "$root/themes/omadows/ghostty.conf"
 
 # ---- install / uninstall, in scratch homes
 "$root/tests/install.sh" || failed=1
+"$root/tests/appearance.sh" || failed=1
 
 # ---- shell scripts
 if command -v shellcheck >/dev/null; then
-  shellcheck "$root/install.sh" "$root/uninstall.sh" "$root/scripts/check" "$root"/tests/*.sh || failed=1
+  shellcheck "$root/install.sh" "$root/uninstall.sh" "$root/scripts/check" "$root/appearance/omadows-appearance" "$root"/tests/*.sh || failed=1
 fi
 
 ((failed == 0)) && echo "check: ok" || echo "check: FAILED"
