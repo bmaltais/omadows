@@ -425,29 +425,63 @@ def refresh_modules():
         print("every dressed theme has the current modules")
 
 
-def list_dressed():
-    found = dressed_themes()
-    if not found:
+def text_or_none(value):
+    return value if isinstance(value, str) and value else None
+
+
+def dressed_records():
+    """One dict per dressed theme (the data both renderings of --list show), in name order."""
+    active = ACTIVE_NAME.read_text().strip() if ACTIVE_NAME.is_file() else None
+    records = []
+    for folder, info in dressed_themes():
+        source = text_or_none(info.get("source"))
+        installed, updated = False, False
+        if source is not None:
+            try:
+                _, folders = find_source(source)
+                installed = True
+                now = git_commit(folders[0])
+                updated = bool(now and info.get("sourceCommit") and now != info["sourceCommit"])
+            except Refusal:
+                pass
+        records.append({
+            "name": folder.name,
+            "source": source,
+            "mode": text_or_none(info.get("mode")),
+            "dressedAt": text_or_none(info.get("dressedAt")),
+            "accent": text_or_none(info.get("accent")),
+            "forcedMode": text_or_none(info.get("forcedMode")),
+            "sourceInstalled": installed,
+            "sourceUpdated": updated,
+            "brokenLinks": sum(1 for p in folder.rglob("*") if p.is_symlink() and not p.exists()),
+            "modulesStale": bool(modules_stale(folder)),
+            "active": folder.name == active,
+        })
+    return records
+
+
+def list_dressed(as_json=False):
+    records = dressed_records()
+    if as_json:
+        print(json.dumps(records, indent=2))
+        return
+    if not records:
         print("No dressed themes. Try: ./dress THEME")
         return
-    for folder, info in found:
+    for r in records:
         notes = []
-        source = info.get("source", "?")
-        try:
-            _, folders = find_source(source)
-            now = git_commit(folders[0])
-            if now and info.get("sourceCommit") and now != info["sourceCommit"]:
-                notes.append("source updated: run ./dress " + source + " again")
-        except Refusal:
+        source = r["source"] or "?"
+        if not r["sourceInstalled"]:
             notes.append("source theme is gone")
-        broken = sum(1 for p in folder.rglob("*") if p.is_symlink() and not p.exists())
-        if broken:
-            notes.append(f"{broken} wallpaper link(s) broken")
-        if modules_stale(folder):
+        elif r["sourceUpdated"]:
+            notes.append("source updated: run ./dress " + source + " again")
+        if r["brokenLinks"]:
+            notes.append(f"{r['brokenLinks']} wallpaper link(s) broken")
+        if r["modulesStale"]:
             notes.append("omadows*.lua out of date: run ./dress --refresh-modules (install.sh does)")
-        if info.get("accent"):
-            notes.append(f"your accent {info['accent']}")
-        print(f"{folder.name}  from {source}  {info.get('mode', '?')}  {info.get('dressedAt', '?')}" + (f"  [{'; '.join(notes)}]" if notes else ""))
+        if r["accent"]:
+            notes.append(f"your accent {r['accent']}")
+        print(f"{r['name']}  from {source}  {r['mode'] or '?'}  {r['dressedAt'] or '?'}" + (f"  [{'; '.join(notes)}]" if notes else ""))
 
 
 def remove(name):
@@ -474,6 +508,7 @@ def main(argv):
     parser.add_argument("--install", metavar="URL", help="install a theme from a git URL with `omarchy theme install`, dress it, and switch to it when the look is on")
     parser.add_argument("--no-switch", action="store_true", help="with --install: never switch, print the command")
     parser.add_argument("--list", action="store_true", help="list the dressed themes")
+    parser.add_argument("--json", action="store_true", help="with --list: print a JSON array instead of text")
     parser.add_argument("--refresh-modules", action="store_true", help="bring the omadows*.lua of every dressed theme up to date")
     parser.add_argument("--remove", metavar="THEME", help="delete windows-THEME, a folder this command made")
     args = parser.parse_args(argv)
@@ -482,6 +517,8 @@ def main(argv):
         accent = None if args.accent == "theme" else args.accent.lower()
         if accent is not None and not ac.HEX.match(accent):
             parser.error("--accent takes #rrggbb, or `theme`")
+    if args.json and not args.list:
+        parser.error("--json goes with --list")
     if args.no_switch and args.install is None:
         parser.error("--no-switch goes with --install")
     if args.install is not None and (args.theme or args.list or args.refresh_modules or args.remove):
@@ -492,7 +529,7 @@ def main(argv):
         elif args.list or args.refresh_modules:
             if args.theme or args.remove or args.light or args.dark or args.accent or (args.list and args.refresh_modules):
                 parser.error("--list and --refresh-modules take nothing else")
-            list_dressed() if args.list else refresh_modules()
+            list_dressed(args.json) if args.list else refresh_modules()
         elif args.remove:
             if args.theme or args.light or args.dark or args.accent:
                 parser.error("--remove takes only the theme name")

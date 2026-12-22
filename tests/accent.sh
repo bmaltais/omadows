@@ -173,6 +173,16 @@ dressrun dusk >/dev/null 2>&1
 run --status >"$scratch/out" 2>&1
 grep -q 'windows-dusk.*yours: #cc3311' "$scratch/out" || fail "dressed: status does not show the accent: $(cat "$scratch/out")"
 grep -q 'windows-vanished.*is gone' "$scratch/out" || fail "dressed: status does not say the source is gone"
+# --status --json: the same facts as the text (which is pinned here), one JSON object, nothing else on stdout
+run --status >"$scratch/status.txt" 2>&1
+cmp -s "$scratch/status.txt" "$root/tests/accent-status.want" || fail "status: the text changed: $(diff "$root/tests/accent-status.want" "$scratch/status.txt")"
+run --status --json >"$scratch/status.json" 2>"$scratch/status.err"; [[ $? == 0 && ! -s $scratch/status.err ]] || fail "status --json: failed or wrote to stderr"
+jq -e '.mode == "given" and .base == "#cc3311" and ([.themes[] | select(.kind == "own") | .name] | sort == ["omadows", "omadows-light"])' "$scratch/status.json" >/dev/null || fail "status --json: mode, base or own themes: $(cat "$scratch/status.json")"
+jq -e '[.themes[] | select(.kind == "own")] | all(.[]; (.accent | test("^#[0-9a-f]{6}$")) and (.accentContrast | type == "number") and (.selectionContrast | type == "number") and .override == null and (.surface | test("^#[0-9a-f]{6}$")))' "$scratch/status.json" >/dev/null || fail "status --json: an own theme record is incomplete"
+jq -e '.themes[] | select(.name == "windows-dusk") | .kind == "dressed" and .override == "#cc3311" and .accent == "'"$a"'" and (.accentContrast >= 4.5) and (.selection | test("^#[0-9a-f]{6}$")) and (.selectionContrast | type == "number") and (.surface | test("^#[0-9a-f]{6}$")) and .sourceInstalled == true' "$scratch/status.json" >/dev/null || fail "status --json: the dressed record: $(jq -c '.themes[] | select(.name == "windows-dusk")' "$scratch/status.json")"
+jq -e '.themes[] | select(.name == "windows-vanished") | .kind == "dressed" and .sourceInstalled == false' "$scratch/status.json" >/dev/null || fail "status --json: the vanished record"
+run --json >/dev/null 2>&1 && fail "--json without --status was accepted"
+run '#cc3311' --json --no-refresh >/dev/null 2>&1 && fail "--json with a colour was accepted"
 dressrun dusk --accent theme >/dev/null 2>&1
 [[ $(accent_of windows-dusk) == "$own" && $(dressed_accent windows-dusk) == "-" ]] || fail "dressed: --accent theme did not go back"
 # a forced mode survives the accent; reset goes back to the theme's own accent and only touches themes that have one

@@ -223,6 +223,42 @@ echo other >"$home/.local/state/omarchy/current/theme.name"
 run --remove ../x >/dev/null 2>&1 && fail "--remove accepted a path"
 run >/dev/null 2>&1 && fail "no arguments were accepted"
 
+# ---- --list: the text is unchanged, and --json gives the same facts as records (names with spaces and a +, kept exact)
+new_home listjson
+mk dusk "#1e222a" "#abb2bf" "#61afef"
+mk "Tokyo Night+1" "#1e222a" "#abb2bf" "#61afef"
+mk gone "#1e222a" "#abb2bf" "#61afef"
+mk plain "#1e222a" "#abb2bf" "#61afef"
+mkdir -p "$themes/dusk/.git/refs/heads" "$themes/dusk/backgrounds"
+echo "ref: refs/heads/main" >"$themes/dusk/.git/HEAD"
+echo 0123456789abcdef0123456789abcdef01234567 >"$themes/dusk/.git/refs/heads/main"
+echo x >"$themes/dusk/backgrounds/1.jpg"
+{ run dusk --light --accent '#E5C07B' && run "Tokyo Night+1" && run gone && run plain; } >/dev/null 2>&1 || fail "list json: dressing the fixtures failed"
+echo 1111111111111111111111111111111111111111 >"$themes/dusk/.git/refs/heads/main"
+rm -rf "$themes/dusk/backgrounds" "$themes/gone"
+echo '-- old' >>"$themes/windows-plain/omadows_keys.lua"
+echo "windows-Tokyo Night+1" >"$home/.local/state/omarchy/current/theme.name"
+run --list >"$scratch/list.txt"
+cat >"$scratch/list.want" <<'EOF'
+windows-Tokyo Night+1  from Tokyo Night+1  dark  DATE
+windows-dusk  from dusk  light  DATE  [source updated: run ./dress dusk again; 1 wallpaper link(s) broken; your accent #e5c07b]
+windows-gone  from gone  dark  DATE  [source theme is gone]
+windows-plain  from plain  dark  DATE  [omadows*.lua out of date: run ./dress --refresh-modules (install.sh does)]
+EOF
+sed -i "s/DATE/$(date -u -d @1800000000 +%F)/" "$scratch/list.want"
+cmp -s "$scratch/list.txt" "$scratch/list.want" || fail "list: the text changed: $(diff "$scratch/list.want" "$scratch/list.txt")"
+run --list --json >"$scratch/list.json" 2>"$scratch/list.err"; [[ $? == 0 && ! -s $scratch/list.err ]] || fail "list --json: failed or wrote to stderr"
+jq -e 'type == "array" and length == 4 and ([.[].name] == ["windows-Tokyo Night+1", "windows-dusk", "windows-gone", "windows-plain"])' "$scratch/list.json" >/dev/null || fail "list --json: not four records in name order: $(cat "$scratch/list.json")"
+jq -e '.[0] | .name == "windows-Tokyo Night+1" and .source == "Tokyo Night+1" and .mode == "dark" and (.dressedAt | test("^[0-9]{4}-[0-9]{2}-[0-9]{2}$")) and .accent == null and .forcedMode == null and .sourceInstalled == true and .sourceUpdated == false and .brokenLinks == 0 and .modulesStale == false and .active == true' "$scratch/list.json" >/dev/null || fail "list --json: the plain record: $(jq -c '.[0]' "$scratch/list.json")"
+jq -e '.[1] | .mode == "light" and .accent == "#e5c07b" and .forcedMode == "light" and .sourceInstalled == true and .sourceUpdated == true and .brokenLinks == 1 and .modulesStale == false and .active == false' "$scratch/list.json" >/dev/null || fail "list --json: the dusk record: $(jq -c '.[1]' "$scratch/list.json")"
+jq -e '.[2] | .sourceInstalled == false and .sourceUpdated == false' "$scratch/list.json" >/dev/null || fail "list --json: the gone record: $(jq -c '.[2]' "$scratch/list.json")"
+jq -e '.[3] | .modulesStale == true and .active == false' "$scratch/list.json" >/dev/null || fail "list --json: the stale-modules record: $(jq -c '.[3]' "$scratch/list.json")"
+run --json >/dev/null 2>&1 && fail "--json without --list was accepted"
+run dusk --json >/dev/null 2>&1 && fail "--json with a theme was accepted"
+run --remove dusk --json >/dev/null 2>&1 && fail "--json with --remove was accepted"
+new_home listjson-empty
+[[ $(run --list --json) == "[]" ]] || fail "list --json: an empty list is not []"
+
 # ---- Omarchy's own theme, and a git clone: read only, commit recorded
 new_home e
 mkdir -p "$omarchy/themes/stock/backgrounds"

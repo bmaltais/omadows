@@ -4,7 +4,7 @@
   accent --from-wallpaper [FILE]   the dominant vibrant colour of FILE, default the current wallpaper
   accent COLOR                     a #rrggbb colour
   accent --reset                   the shipped blue again (and each dressed theme's own accent)
-  accent --status                  what is set, and the contrast of it
+  accent --status [--json]         what is set, and the contrast of it (--json: one JSON object, for a panel)
 
 Vocabulary: a theme is Omarchy's colours and wallpapers; the Windows look is what Omadows adds on top; a dressed theme is
 any other Omarchy theme rendered for the look (./dress THEME makes windows-THEME). The accent reaches both kinds:
@@ -280,38 +280,69 @@ def refresh_omarchy(changed):
     return 0
 
 
-def status():
+def status_data():
+    """What --status shows, as data: {mode, base, themes: [record]}. Both renderings read this and nothing else."""
     state = load_state()
-    themes = installed_themes()
-    dressed = dressing().dressed_themes()
-    if not themes and not dressed:
-        say("no omadows theme is installed, and no dressed theme")
-        return 0
-    say(f"accent: {'following ' + state['base'] + ' (' + state['source'] + ')' if state.get('base') else 'the shipped blue (no override)'}")
-    for theme in themes:
+    base = state.get("base") or None
+    mode = "shipped" if not base else "given" if state.get("source") == "given" else "wallpaper"
+    records = []
+    for theme in installed_themes():
         now = read_slots(theme)
         background, text = palette(theme)
         a, s = now["colors.toml:accent"], now["colors.toml:selection"]
-        say(f"  {theme:14} accent {a} ({ac.contrast(a, background):.1f}:1 on {background}), "
-            f"selection {s} ({ac.contrast(text, s):.1f}:1 with {text} text)")
-        if theme in state.get("themes", {}):
-            o = state["themes"][theme]["originals"]
-            say(f"  {'':14} shipped {o['colors.toml:accent']} / {o['colors.toml:selection']}; "
-                f"{'as we wrote it' if now == state['themes'][theme]['applied'] else 'files differ from what we wrote'}")
-    for folder, info in dressed:
+        recorded = state.get("themes", {}).get(theme)
+        records.append({
+            "name": theme, "kind": "own", "accent": a, "accentContrast": ac.contrast(a, background),
+            "selection": s, "selectionContrast": ac.contrast(text, s), "selectionText": text, "override": None, "surface": background,
+            "shipped": {"accent": recorded["originals"]["colors.toml:accent"], "selection": recorded["originals"]["colors.toml:selection"]} if recorded else None,
+            "asWritten": now == recorded["applied"] if recorded else None,
+        })
+    for folder, info in dressing().dressed_themes():
+        record = {"name": folder.name, "kind": "dressed", "accent": None, "accentContrast": None, "selection": None, "selectionContrast": None,
+                  "selectionText": None, "override": info.get("accent") or None, "surface": None}
         try:
             colours = tomllib.loads((folder / "colors.toml").read_text())
-            a, background = colours["accent"], colours["background"]
-            reading = f"accent {a} ({ac.contrast(a, background):.1f}:1 on {background})"
+            record.update(accent=colours["accent"], surface=colours["background"], accentContrast=ac.contrast(colours["accent"], colours["background"]))
+            if "selection" in colours and "bright_foreground" in colours:
+                record.update(selection=colours["selection"], selectionText=colours["bright_foreground"],
+                              selectionContrast=ac.contrast(colours["bright_foreground"], colours["selection"]))
         except (OSError, ValueError, KeyError):
-            reading = "colors.toml unreadable"
+            pass
         source = info.get("source")
-        gone = ""
         try:
             dressing().find_source(source)
+            record["sourceInstalled"] = True
         except (dressing().Refusal, TypeError):
-            gone = f"; its source theme {source} is gone, accent leaves it alone"
-        say(f"  {folder.name:14} {reading}, {'yours: ' + info['accent'] if info.get('accent') else OWN} (dressed){gone}")
+            record["sourceInstalled"] = False
+        record["source"] = source if isinstance(source, str) else None
+        records.append(record)
+    return {"mode": mode, "base": base, "source": state.get("source") if base else None, "themes": records}
+
+
+def status(as_json=False):
+    data = status_data()
+    if as_json:
+        for r in data["themes"]:
+            for key in ("accentContrast", "selectionContrast"):
+                if r[key] is not None:
+                    r[key] = round(r[key], 2)
+        say(json.dumps(data, indent=2))
+        return 0
+    if not data["themes"]:
+        say("no omadows theme is installed, and no dressed theme")
+        return 0
+    say(f"accent: {'following ' + data['base'] + ' (' + data['source'] + ')' if data['base'] else 'the shipped blue (no override)'}")
+    for r in data["themes"]:
+        if r["kind"] == "own":
+            say(f"  {r['name']:14} accent {r['accent']} ({r['accentContrast']:.1f}:1 on {r['surface']}), "
+                f"selection {r['selection']} ({r['selectionContrast']:.1f}:1 with {r['selectionText']} text)")
+            if r["shipped"]:
+                say(f"  {'':14} shipped {r['shipped']['accent']} / {r['shipped']['selection']}; "
+                    f"{'as we wrote it' if r['asWritten'] else 'files differ from what we wrote'}")
+        else:
+            reading = (f"accent {r['accent']} ({r['accentContrast']:.1f}:1 on {r['surface']})" if r["accent"] else "colors.toml unreadable")
+            gone = "" if r["sourceInstalled"] else f"; its source theme {r['source']} is gone, accent leaves it alone"
+            say(f"  {r['name']:14} {reading}, {'yours: ' + r['override'] if r['override'] else OWN} (dressed){gone}")
     return 0
 
 
@@ -327,15 +358,18 @@ def main(argv):
     parser.add_argument("--from-wallpaper", nargs="?", const="", metavar="FILE", help="take it from FILE, default the current wallpaper")
     parser.add_argument("--reset", action="store_true", help="the shipped accent and selection again")
     parser.add_argument("--status", action="store_true", help="show what is set")
+    parser.add_argument("--json", action="store_true", help="with --status: print JSON instead of text")
     parser.add_argument("--reapply", action="store_true", help="(install.sh) write the recorded accent into freshly installed themes")
     parser.add_argument("--no-refresh", action="store_true", help="write the files but do not refresh Omarchy")
     args = parser.parse_args(argv)
     modes = [args.color is not None, args.from_wallpaper is not None, args.reset, args.status, args.reapply]
     if sum(modes) != 1:
         parser.error("give exactly one of COLOR, --from-wallpaper, --reset, --status")
+    if args.json and not args.status:
+        parser.error("--json goes with --status")
     try:
         if args.status:
-            return status()
+            return status(args.json)
         if args.reapply:
             state = load_state()
             if not state.get("base"):

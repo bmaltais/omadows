@@ -1,0 +1,7 @@
+accent: following #cc3311 (given)
+  omadows        accent #ee522f (4.6:1 on #202020), selection #7b2714 (9.8:1 with #ffffff text)
+                 shipped #2b88d8 / #1e4a73; as we wrote it
+  omadows-light  accent #cc3311 (4.7:1 on #f3f3f3), selection #f0cec7 (14.4:1 with #000000 text)
+                 shipped #0067c0 / #c2daf3; as we wrote it
+  windows-dusk   accent #ee522f (4.6:1 on #202020), yours: #cc3311 (dressed)
+  windows-vanished accent #61afef (6.9:1 on #202020), the theme's own (dressed); its source theme vanished is gone, accent leaves it alone

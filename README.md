@@ -415,6 +415,7 @@ two themes and for every dressed theme:
 ./accent --from-wallpaper FILE      # or of a picture you name
 ./accent '#e0457b'                  # or a colour you give
 ./accent --status                   # what is set now, with the contrast numbers
+./accent --status --json            # the same as one JSON object (mode, base, and a record per theme), for a panel or a script
 ./accent --reset                    # the shipped blue again, exactly
 ```
 
@@ -472,6 +473,7 @@ omarchy theme set windows-frost
 ./dress frost --accent theme  # the theme's own accent again
 ./dress --install https://github.com/erikrjohansson/omarchy-sleighride-theme   # install, dress and switch in one go (below)
 ./dress --list                # dressed themes, with a note when the source changed, went away or lost a wallpaper
+./dress --list --json         # the same list as a JSON array on stdout, for a panel or a script (empty list: [])
 ./dress --refresh-modules    # new omadows*.lua into every dressed theme (install.sh does it)
 ./dress --remove frost        # deletes windows-frost, and only a folder this command made; never the active theme
 ```
