@@ -138,7 +138,7 @@ os.execute("rm -rf '" .. state_home .. "/omadows'")
 -- ---------------------------------------------------------------- the keys
 local function keys_world(opts)
   opts = opts or {}
-  local k = { layer_rules = {}, binds = {}, raw = {}, timers = {}, unbinds = {}, dispatched = {}, exec = {} }
+  local k = { layer_rules = {}, binds = {}, raw = {}, timers = {}, unbinds = {}, dispatched = {}, exec = {}, subs = {} }
   local active = opts.window
   _G.hl = {
     plugin = opts.bars and { hyprbars = {} } or nil,
@@ -152,6 +152,12 @@ local function keys_world(opts)
       setmetatable(handle, { __tostring = function(self) return self.expired and "HL.Keybind(expired)" or "HL.Keybind(0x1)" end })
       k.raw[keys] = { dispatcher = dispatcher, options = options, handle = handle }
       return handle
+    end,
+    on = function(event, fn)
+      local sub = { event = event, fn = fn, active = true }
+      function sub:remove() self.active = false end
+      k.subs[#k.subs + 1] = sub
+      return sub
     end,
     layer_rule = function(spec) k.layer_rules[#k.layer_rules + 1] = spec end,
     timer = function(fn, options) k.timers[#k.timers + 1] = { fn = fn, options = options } end,
@@ -194,6 +200,7 @@ expect("keys: displaced layout cycle kept on Super+Shift+L", disp(k, "SUPER + SH
 expect("keys: displaced input language kept on Super+Alt+I", disp(k, "SUPER + ALT + I") == "omarchy-input-method cycle")
 expect("keys: no StartBar, Super+D left to Omarchy", disp(k, "SUPER + D") == nil and disp(k, "SUPER + ALT + D") == nil)
 expect("keys: no StartBar, no Super tap", disp(k, "SUPER + Super_L") == nil and disp(k, "SUPER + Super_R") == nil)
+expect("super tap: no StartBar, no key listener", #k.subs == 0)
 local unbound = {}
 for _, u in ipairs(k.unbinds) do unbound[u] = true end
 for _, chord in ipairs({ "SUPER + E", "SUPER + L", "SUPER + I", "SUPER + V", "SUPER + SHIFT + S", "ALT + F4", "SUPER + LEFT", "SUPER + DOWN" }) do
@@ -207,9 +214,84 @@ expect("keys: Super+D is StartBar's show desktop", disp(k, "SUPER + D") == "omar
 expect("keys: agent dialogue moved to Super+Alt+D", disp(k, "SUPER + ALT + D") == "omarchy-voice toggle")
 for _, key in ipairs({ "SUPER + Super_L", "SUPER + Super_R" }) do
   local tap = k.binds[key]
-  expect("keys: " .. key .. " opens the Start menu", tap and tap.dispatcher == "omarchy-shell io.github.bmaltais.startbar startMenu")
+  k.exec = {}; if tap and tap.fn then tap.fn() end
+  expect("keys: " .. key .. " opens the Start menu", k.exec[1] == "omarchy-shell io.github.bmaltais.startbar startMenu")
   expect("keys: " .. key .. " is a release bind that is transparent and does not consume", tap and tap.options.release == true
     and tap.options.transparent == true and tap.options.non_consuming == true and tap.options.ignore_mods == nil)
+end
+
+-- The Super tap watches the raw key events (XKB codes: Super_L 133, Super_R 134, evdev + 8) so a chord that
+-- opens a keyboard-grabbing UI does not count as a tap.
+do
+  local SUPER_L, SUPER_R, V, I, E, L, ENTER = 133, 134, 55, 31, 26, 46, 36
+  local now = 1000
+  k.keys.clock = function() return now end
+  local function sub(world) for i = #world.subs, 1, -1 do if world.subs[i].active then return world.subs[i] end end end
+  local function key(code, state) sub(k).fn(code, 0, state) end
+  local function down(code) key(code, 1) end
+  local function up(code) key(code, 0) end
+  local function release(which) k.binds["SUPER + " .. which].fn() end -- the Super_L / Super_R release bind
+  local function opened() local n = #k.exec; k.exec = {}; return n end
+  local function tap_opens(what, steps, which)
+    k.exec = {}; steps(); release(which or "Super_L")
+    return opened() == 1, what
+  end
+  local function check(what, opens, steps, which)
+    local got = tap_opens(what, steps, which)
+    expect("super tap: " .. what .. (opens and " opens Start" or " does not open Start"), got == opens)
+  end
+
+  expect("super tap: one listener on input.keyboard.key for both Super keys",
+    #k.subs == 1 and k.subs[1].event == "input.keyboard.key")
+  expect("super tap: the bind is a function that runs StartBar's Start menu",
+    type(k.binds["SUPER + Super_L"].dispatcher) == "function" and k.binds["SUPER + Super_L"].fn == k.binds["SUPER + Super_R"].fn)
+  k.exec = {}; release("Super_L")
+  expect("super tap: the release runs the Start menu command", k.exec[1] == "omarchy-shell io.github.bmaltais.startbar startMenu")
+
+  check("a bare tap", true, function() down(SUPER_L); up(SUPER_L) end)
+  check("a bare tap of Super_R", true, function() down(SUPER_R); up(SUPER_R) end, "Super_R")
+  check("a tap with the pointer moved (no key event)", true, function() down(SUPER_L); now = now + 2; up(SUPER_L) end)
+  check("a tap with the Super key repeating", true, function() down(SUPER_L); key(SUPER_L, 2); key(SUPER_L, 2); up(SUPER_L) end)
+  check("Super+V, then the picker's Enter after Super is released", false,
+    function() down(SUPER_L); down(V); up(V); up(SUPER_L) end)
+  check("Super+V with the V release never seen (the picker took it)", false,
+    function() down(SUPER_L); down(V); up(SUPER_L) end)
+  check("Super+V, Enter while Super is still held", false,
+    function() down(SUPER_L); down(V); down(ENTER); up(ENTER); up(SUPER_L) end)
+  for name, code in pairs({ I = I, E = E, L = L }) do
+    check("Super+" .. name, false, function() down(SUPER_L); down(code); up(code); up(SUPER_L) end)
+  end
+  check("a chord with the other key released first", false, function() down(SUPER_R); down(E); up(E); up(SUPER_R) end, "Super_R")
+  check("a chord with Super released first", false, function() down(SUPER_L); down(E); up(SUPER_L); up(E) end)
+  check("Super_L and Super_R together", false, function() down(SUPER_L); down(SUPER_R); up(SUPER_R); up(SUPER_L) end)
+  check("a tap right after a chord", true, function()
+    down(SUPER_L); down(E); up(E); up(SUPER_L) -- Hyprland skipped the release bind: the bind never ran
+    down(SUPER_L); up(SUPER_L)
+  end)
+  check("keys typed with no Super down do not count", true, function() down(E); up(E); down(SUPER_L); up(SUPER_L) end)
+  check("a key typed after a tap does not poison the next one", true, function()
+    down(SUPER_L); up(SUPER_L); release("Super_L"); k.exec = {}; down(E); up(E); down(SUPER_L); up(SUPER_L)
+  end)
+  -- a stuck hold: the chord's release was never seen and the press of the next Super was missed
+  k.exec = {}
+  down(SUPER_L); down(V) -- then the lock screen / a grabbing app: nothing more is seen
+  now = now + 60
+  release("Super_L")
+  expect("super tap: a stale chord does not swallow a later tap", opened() == 1)
+  down(SUPER_L); down(V); up(V); up(SUPER_L); now = now + 60
+  down(E); up(E) -- a lost Super release must not make a plain key look like a chord forever
+  down(SUPER_L); up(SUPER_L); release("Super_L")
+  expect("super tap: a stuck Super is dropped after a quiet spell", opened() == 1)
+
+  -- a reload: the old subscription goes, state starts clean
+  down(SUPER_L); down(V)
+  local before = sub(k)
+  k.keys.apply()
+  expect("super tap: reload removes the old subscription and adds one", not before.active and sub(k) and sub(k) ~= before)
+  expect("super tap: reload does not stack listeners", (function() local n = 0 for _, s in ipairs(k.subs) do if s.active then n = n + 1 end end return n end)() == 1)
+  k.exec = {}; release("Super_L")
+  expect("super tap: reload forgets a hold in progress", opened() == 1)
+  k.keys.clock = os.time
 end
 
 -- a key the user binds in bindings.lua is theirs, and what it displaced is not moved either
@@ -225,12 +307,18 @@ expect("keys: the rest still apply", disp(k, "SUPER + E") ~= nil)
 write("hypr/bindings.lua", 'o.bind("SUPER + Super_L", "Menu", "x")\n')
 k = keys_world(); run(k)
 expect("keys: the user's Super_L bind is left alone, Super_R still ours", disp(k, "SUPER + Super_L") == nil and disp(k, "SUPER + Super_R") ~= nil)
+expect("super tap: Super_R still gets its listener", #k.subs == 1)
+write("hypr/bindings.lua", 'o.bind("SUPER + Super_L", "Menu", "x")\no.bind("SUPER + Super_R", "Menu", "x")\n')
+k = keys_world(); run(k)
+expect("super tap: both Super keys the user's: no tap bind, no listener", disp(k, "SUPER + Super_R") == nil and #k.subs == 0)
+write("hypr/bindings.lua", 'o.bind("SUPER + Super_L", "Menu", "x")\n')
 write("hypr/bindings.lua", 'o.bind("SUPER + D", "Show desktop", "x")\n')
 
 -- the opt-out file
 write("omadows/no-keys", "")
 k = keys_world(); run(k)
 expect("keys: no-keys file: nothing bound or unbound", next(k.binds) == nil and #k.unbinds == 0)
+expect("super tap: no-keys file: no key listener either", #k.subs == 0)
 remove("omadows"); remove("hypr")
 
 -- ---------------------------------------------------------------- Alt+Tab (the switcher plugin's keys)

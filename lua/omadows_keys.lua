@@ -121,7 +121,69 @@ local function switcher_enabled(config, switcher)
   return squash(read(config .. "/omarchy/shell.json")):find(squash('"id":"' .. switcher.ID .. '"'), 1, true) ~= nil
 end
 
+-- The Super tap. Hyprland's "input.keyboard.key" event is (XKB keycode, time, state: 0 up, 1 down, 2 repeat),
+-- XKB being evdev + 8, so Super_L is 133 and Super_R 134. It reports every key press, and the press of V in
+-- Super+V comes while the terminal still has focus, before the picker opens, so what happens to later events
+-- under the picker does not matter: a press of any other key while a Super is down marks the hold as a
+-- chord, and the release bind then does nothing. Mouse buttons are not key
+-- events: Super+drag and Super+click stay with Hyprland, which skips the release bind for them.
+-- State is bounded: one that has seen no key event for STALE_AFTER seconds is dropped, so a missed release
+-- (lock screen, a grabbing app) cannot leave a hold stuck, and a Super press starts a fresh hold anyway.
+local SUPER_CODES = { [133] = true, [134] = true }
+local STALE_AFTER = 10
+local START_MENU = "omarchy-shell io.github.bmaltais.startbar startMenu"
+
+M.clock = os.time
+
+local super_tap = { down = {}, chord = false, pressed = false, last = 0 }
+
+function super_tap.reset()
+  super_tap.down, super_tap.chord, super_tap.pressed, super_tap.last = {}, false, false, 0
+end
+
+local function on_key(code, _, state)
+  local tap, now = super_tap, M.clock()
+  if next(tap.down) and now - tap.last > STALE_AFTER then tap.reset() end
+  if state == 0 then
+    tap.down[code] = nil
+    return
+  end
+  if SUPER_CODES[code] then
+    if state ~= 1 then return end -- a repeat of a Super already held
+    local other = false
+    for held in pairs(tap.down) do other = other or held ~= code end
+    tap.chord = other -- the second Super of a pair is a chord, a lone one starts a hold
+    tap.pressed = true
+    tap.down[code] = true
+    tap.last = now
+  elseif next(tap.down) then
+    tap.chord, tap.last = true, now
+  end
+end
+
+-- (Re)subscribe once per apply; a reload removes the old subscription and starts from a clean state.
+function super_tap.listen()
+  if super_tap.subscription then return end -- both Super keys share the one listener
+  super_tap.subscription = hl.on("input.keyboard.key", on_key)
+end
+
+function super_tap.stop()
+  if super_tap.subscription then pcall(function() super_tap.subscription:remove() end) end
+  super_tap.subscription = nil
+  super_tap.reset()
+end
+
+-- The release of Super. A hold we saw and that was a chord opens nothing; any other release (a bare tap, a
+-- tap with a pointer move, or a hold whose press we never saw) is Hyprland's own verdict of a tap.
+function super_tap.open()
+  local tap = super_tap
+  local chord = tap.pressed and tap.chord and M.clock() - tap.last <= STALE_AFTER
+  tap.reset()
+  if not chord then hl.exec_cmd(START_MENU) end
+end
+
 function M.apply()
+  super_tap.stop()
   local config = config_home()
   if file_exists(config .. "/omadows/no-keys") then return end
   M.user_binds = squash(read(config .. "/hypr/bindings.lua"))
@@ -145,12 +207,16 @@ function M.apply()
     })
     -- A tap of Super opens StartBar's Start menu, as in Windows. It is the release of the Super key itself,
     -- which Hyprland skips once another key or a mouse button was released during the hold (Omarchy's
-    -- bind_hold relies on the same), so Super+E, Super+drag and the like never open it. It does not consume
-    -- the release: apps still see the key come up. A Super_L / Super_R in your own bindings.lua is yours.
+    -- bind_hold relies on the same). That skip is not enough when the chord opens a UI that grabs the keyboard
+    -- (Super+V's clipboard picker takes the V release), so super_tap below also watches the raw key events and
+    -- stands down when any other key went down during the hold. It does not consume the release: apps still
+    -- see the key come up. A Super_L / Super_R in your own bindings.lua is yours.
     for _, key in ipairs({ "Super_L", "Super_R" }) do
       if not M.user_binds:find(squash(key), 1, true) then
-        take("SUPER + " .. key, "Start menu", "omarchy-shell io.github.bmaltais.startbar startMenu", nil,
+        take("SUPER + " .. key, "Start menu", super_tap.open, nil,
           { release = true, transparent = true, non_consuming = true })
+        super_tap.listen()
+        if o.bind_commands then o.bind_commands[super_tap.open] = START_MENU end -- the keybindings menu runs this
       end
     end
   end

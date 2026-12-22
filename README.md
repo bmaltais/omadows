@@ -103,7 +103,9 @@ rewritten through a temporary file in the same folder. StartBar picks the change
 
 **Super key.** With StartBar installed, a tap of Super (pressed and released alone) opens the Start menu
 (`omarchy-shell io.github.bmaltais.startbar startMenu`). It is the release of Super itself, which Hyprland skips
-once another key or mouse button was released during the hold, so chords such as Super+E do not open it. This
+once another key or mouse button was released during the hold, so chords such as Super+E and Super+drag do not open it.
+Omadows also watches key presses (Hyprland's `input.keyboard.key` event) and does nothing when any other key went down
+while Super was held, so Super+V (whose clipboard picker takes the key releases) never opens Start either. This
 part is a key, so it comes with the themes (no flag), not with `--taskbar`; the no-keys file turns it off.
 
 **Undo.** The first `--taskbar` records each key's earlier value, or that it was absent, in
