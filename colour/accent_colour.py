@@ -155,18 +155,19 @@ def adjust_lightness(colour, background, minimum):
     return None
 
 
-def derive(base, background, text):
+def derive(base, background, text, selection_saturation_max=None):
     """Accent and selection of one theme (its `background` and brightest text colour `text`) from `base`.
 
     The accent is `base` made readable on the background. The selection keeps its hue and relates to it as the shipped
-    ones do, then moves away from the background until `text` reads on it. None when no colour of that hue does."""
+    ones do, then moves away from the background until `text` reads on it. None when no colour of that hue does.
+    `selection_saturation_max` (default none) caps the selection's starting saturation, for neon accents."""
     accent = adjust_lightness(base, background, ACCENT_CONTRAST_MIN)
     if accent is None:
         return None
     h, s, _ = to_hsl(accent)
     dark = luminance(background) < 0.5
     shape = SELECTION_DARK if dark else SELECTION_LIGHT
-    start = from_hsl(h, min(1.0, s * shape["saturation"]), shape["lightness"])
+    start = from_hsl(h, min(1.0 if selection_saturation_max is None else selection_saturation_max, s * shape["saturation"]), shape["lightness"])
     # Text reads better on a darker selection under light text and on a lighter one under dark text.
     selection = adjust_lightness(start, text, SELECTION_CONTRAST_MIN)
     if selection is None:

@@ -1,0 +1,247 @@
+#!/bin/bash
+# ./dress in scratch homes, on fixture themes the test writes itself, with stub `omarchy` commands that fail the test if they
+# are called: nothing outside a temporary folder is read or written, and Omarchy itself is never run (only its template
+# renderer, to compare the terminal files). Prints a FAIL line per problem; exits 1 on any. scripts/check runs it.
+# The colour rules themselves are tested by tests/dress_test.py.
+set -u
+
+root=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
+scratch=$(mktemp -d)
+trap 'rm -rf "$scratch"' EXIT
+failed=0
+fail() { echo "FAIL: $*"; failed=1; }
+
+# `omarchy` and `omarchy-theme-set` must never be called by ./dress.
+mkdir -p "$scratch/bin"
+for cmd in omarchy omarchy-theme-set; do
+  printf '%s\n' '#!/bin/bash' "echo \"$cmd \$*\" >>\"\$HOME/omarchy-calls\"" >"$scratch/bin/$cmd"
+  chmod +x "$scratch/bin/$cmd"
+done
+
+new_home() {
+  home=$scratch/$1
+  themes=$home/.config/omarchy/themes
+  omarchy=$scratch/$1-omarchy
+  mkdir -p "$themes" "$home/.local/state/omarchy/current" "$omarchy/themes"
+}
+run() { env -i PATH="$scratch/bin:/usr/bin" HOME="$home" OMARCHY_PATH="$omarchy" OMARCHY_PACKAGED_THEMES_PATH="$scratch/none" SOURCE_DATE_EPOCH=1800000000 LANG=C.UTF-8 "$root/dress" "$@"; }
+# A fingerprint of a folder: file contents, link targets and names.
+leftover() { compgen -G "$themes/.windows-*" >/dev/null; }
+tree_sum() { (cd "$1" && { find . -type f -print0 | sort -z | xargs -0 -r sha256sum; find . -type l -printf '%p -> %l\n' | sort; find . | sort; } | sha256sum); }
+
+# mk NAME BACKGROUND FOREGROUND ACCENT [EXTRA]: a source theme with a full ANSI set.
+mk() {
+  mkdir -p "$themes/$1"
+  cat >"$themes/$1/colors.toml" <<EOF
+background = "$2"
+foreground = "$3"
+accent = "$4"
+red = "#e06c75"
+yellow = "#e5c07b"
+green = "#98c379"
+cyan = "#56b6c2"
+blue = "#61afef"
+magenta = "#c678dd"
+${5:-}
+EOF
+}
+value() { grep -oE "^$2 = \"#[0-9a-f]{6}\"" "$themes/$1/colors.toml" | grep -oE '#[0-9a-f]{6}'; }
+
+# ---- a dark theme with wallpapers, Lua and app files of its own
+new_home a
+mk dusk "#1e222a" "#abb2bf" "#61afef"
+mkdir -p "$themes/dusk/backgrounds/intros" "$themes/dusk/backgrounds/loops"
+echo still1 >"$themes/dusk/backgrounds/1.jpg"
+echo still2 >"$themes/dusk/backgrounds/2.png"
+echo video >"$themes/dusk/backgrounds/intros/1.mp4"
+echo loop >"$themes/dusk/backgrounds/loops/1.mp4"
+echo notes >"$themes/dusk/backgrounds/credits.txt"
+echo preview >"$themes/dusk/preview.png"
+for f in hyprland.lua neovim.lua; do echo 'os.execute("evil") -- SOURCE-LUA' >"$themes/dusk/$f"; done
+echo 'bar = "SOURCE-SHELL"' >"$themes/dusk/shell.toml"
+echo 'font = SOURCE-GHOSTTY' >"$themes/dusk/ghostty.conf"
+echo 'SOURCE-GTK' >"$themes/dusk/gtk.css"
+echo SECRET >"$scratch/outside.jpg"
+ln -s "$scratch/outside.jpg" "$themes/dusk/backgrounds/evil.jpg"
+ln -s /etc/hostname "$themes/dusk/preview-link.png"
+before=$(tree_sum "$themes/dusk")
+run dusk >"$scratch/out" 2>&1 || fail "dress dusk failed: $(cat "$scratch/out")"
+d=$themes/windows-dusk
+for f in colors.toml hyprland.lua foot.ini ghostty.conf omadows.lua omadows_keys.lua omadows_switcher.lua .omadows .dressed preview.png backgrounds/1.jpg backgrounds/2.png backgrounds/intros/1.mp4 backgrounds/loops/1.mp4; do
+  [[ -e $d/$f ]] || fail "dusk: $f missing in the dressed theme"
+done
+[[ $(tree_sum "$themes/dusk") == "$before" ]] || fail "dusk: the source theme was changed"
+[[ ! -e $scratch/a/omarchy-calls ]] || fail "dress called Omarchy: $(cat "$home/omarchy-calls")"
+# wallpapers: links to the source's regular files, nothing copied, nothing outside, no stray files
+for f in preview.png backgrounds/1.jpg backgrounds/2.png backgrounds/intros/1.mp4 backgrounds/loops/1.mp4; do
+[[ -L $d/$f && $(readlink "$d/$f") == "$(realpath "$themes/dusk/$f")" ]] || fail "dusk: $f is not a link to the source's file"
+done
+[[ ! -e $d/backgrounds/evil.jpg && ! -e $d/backgrounds/credits.txt && ! -e $d/preview-link.png ]] || fail "dusk: a symlink or a non-media file was carried"
+grep -q 'symlink' "$scratch/out" || fail "dusk: the report does not mention the skipped symlink"
+find "$d" -type l -printf '%l\n' | grep -qv "^$themes/dusk/" && fail "dusk: a link points outside the source theme"
+# no Lua, terminal file or app file of the source; only ours
+grep -rqE 'SOURCE-(LUA|SHELL|GHOSTTY|GTK)' "$d" && fail "dusk: something of the source's own files was carried"
+[[ ! -e $d/neovim.lua && ! -e $d/shell.toml && ! -e $d/gtk.css ]] || fail "dusk: an app file was carried"
+extra=$(cd "$d" && find . -maxdepth 1 -type f | LC_ALL=C sort | tr '\n' ' ')
+[[ $extra == "./.dressed ./.omadows ./colors.toml ./foot.ini ./ghostty.conf ./hyprland.lua ./omadows.lua ./omadows_keys.lua ./omadows_switcher.lua " ]] || fail "dusk: unexpected files: $extra"
+for m in omadows.lua omadows_keys.lua omadows_switcher.lua; do cmp -s "$root/lua/$m" "$d/$m" || fail "dusk: $m is not the shared module"; done
+# colors.toml: every key Omarchy needs, valid, re-emitted (not a copy)
+python3 -I - "$d/colors.toml" "$themes/dusk/colors.toml" <<'PY' || fail "dusk: colors.toml keys"
+import re, sys, tomllib
+new = tomllib.load(open(sys.argv[1], "rb"))
+old = open(sys.argv[2]).read()
+need = "mode accent selection selection_background selection_foreground muted background dark_background darker_background lighter_background foreground dark_foreground light_foreground bright_foreground red yellow green cyan blue magenta orange brown bright_red bright_yellow bright_green bright_cyan bright_blue bright_magenta".split()
+missing = [k for k in need if k not in new]
+assert not missing, missing
+assert new["mode"] == "dark" and new["background"] == "#202020", new["background"]
+assert all(re.fullmatch(r"#[0-9a-f]{6}", new[k]) for k in need if k != "mode")
+assert new["green"] == "#98c379" and new["accent"] == "#61afef"
+assert new["background"] not in old
+PY
+a=$(value windows-dusk accent)
+grep -q "focus = \"rgba(${a#\#}ff)\"" "$d/hyprland.lua" || fail "dusk: the focus border is not the accent"
+grep -q "selection-background=$(value windows-dusk selection | tr -d '#')" "$d/foot.ini" || fail "dusk: foot.ini selection"
+grep -q 'dressed from dusk' "$d/hyprland.lua" || fail "dusk: hyprland.lua does not say what it was dressed from"
+python3 -I -c "
+import json, sys
+j = json.load(open(sys.argv[1]))
+assert j['look'] == 'windows' and j['source'] == 'dusk' and j['mode'] == 'dark' and j['dressedAt'] == '2027-01-15' and j['rules'], j
+assert j['wallpapers']['linked'] == 5 and j['wallpapers']['skipped'] >= 1, j
+" "$d/.dressed" || fail "dusk: .dressed is wrong"
+{ grep -q 'Rules that fired' "$scratch/out" && grep -q 'surfaces:' "$scratch/out" && grep -q 'Not switched' "$scratch/out"; } || fail "dusk: the report is missing parts"
+! leftover || fail "dusk: a temporary folder was left"
+# Omarchy's own template renderer gives the same terminal files from this colors.toml (as scripts/check does for the shipped themes)
+omarchy_path=${OMARCHY_PATH:-/usr/share/omarchy}
+if [[ -x $omarchy_path/bin/omarchy-theme-set-templates ]]; then
+  r=$scratch/render
+  mkdir -p "$r/.local/state/omarchy/current/next-theme"
+  cp "$d/colors.toml" "$r/.local/state/omarchy/current/next-theme/"
+  env -i PATH="$omarchy_path/bin:/usr/bin" HOME="$r" OMARCHY_PATH="$omarchy_path" LANG=C.UTF-8 omarchy-theme-set-templates >/dev/null 2>&1 || fail "dusk: omarchy-theme-set-templates failed"
+  diff <(grep -vE '^alpha=' "$d/foot.ini") "$r/.local/state/omarchy/current/next-theme/foot.ini" >/dev/null || fail "dusk: foot.ini differs from Omarchy's template beyond alpha="
+  grep -vE '^(#|background-opacity|background-blur|$)' "$d/ghostty.conf" | diff - <(grep -v '^$' "$r/.local/state/omarchy/current/next-theme/ghostty.conf") >/dev/null || fail "dusk: ghostty.conf differs from Omarchy's template"
+else
+  echo "skip: Omarchy's templates not found at $omarchy_path, terminal files not compared"
+fi
+
+# ---- idempotent: the same bytes again, no temporary folder
+tree_a=$(tree_sum "$d")
+run dusk >/dev/null 2>&1 || fail "dress dusk again failed"
+[[ $(tree_sum "$d") == "$tree_a" ]] || fail "dress twice: the folder differs"
+! leftover || fail "dress twice: a temporary folder was left"
+
+# ---- a changed source is picked up; a source that stops being readable leaves the old dressed folder as it was
+mk dusk "#1e222a" "#abb2bf" "#e5c07b"
+run dusk >/dev/null 2>&1 || fail "re-dress after a change failed"
+[[ $(value windows-dusk accent) != "$a" ]] || fail "re-dress: the new accent was not used"
+tree_b=$(tree_sum "$d")
+printf 'accent = \n' >"$themes/dusk/colors.toml"
+run dusk >/dev/null 2>&1 && fail "a broken colors.toml was accepted"
+[[ $(tree_sum "$d") == "$tree_b" ]] || fail "a refused re-dress changed the dressed folder"
+
+# ---- modes: forced, light, and a light theme
+new_home b
+mk dusk "#1e222a" "#abb2bf" "#61afef"
+run dusk --light >"$scratch/out" 2>&1 || fail "dusk --light failed"
+{ grep -q 'mode = "light"' "$themes/windows-dusk/colors.toml" && grep -q 'mode forced to light' "$scratch/out"; } || fail "--light: not light, or the rule is not reported"
+[[ $(value windows-dusk background) == "#f3f3f3" ]] || fail "--light: not the light surface"
+mk day "#fdf6e3" "#586e75" "#268bd2"
+{ run day >/dev/null 2>&1 && grep -q 'mode = "light"' "$themes/windows-day/colors.toml"; } || fail "a light theme was not dressed light"
+{ run day --dark >/dev/null 2>&1 && grep -q 'mode = "dark"' "$themes/windows-day/colors.toml"; } || fail "--dark did not make it dark"
+run day --dark --light >/dev/null 2>&1 && fail "--dark with --light was accepted"
+
+# ---- odd themes
+mk neon "#000000" "#ffffff" "#00ff9c"
+{ run neon >"$scratch/out" 2>&1 && grep -q 'neon accent' "$scratch/out"; } || fail "neon: no neon rule"
+mk dull "#202020" "#3a3a3a" "#2a2a2a"
+{ run dull >"$scratch/out" 2>&1 && grep -q 'foreground .* replaced' "$scratch/out" && grep -q 'accent clamped' "$scratch/out"; } || fail "low contrast: no fallback rules"
+[[ $(value windows-dull foreground) == "#f3f3f3" ]] || fail "low contrast: not the Fluent text"
+mk grey "#111111" "#eeeeee" "#9a9a9a"
+{ run grey >"$scratch/out" 2>&1 && grep -q 'grey accent' "$scratch/out" && [[ $(value windows-grey accent) == "#9a9a9a" ]]; } || fail "grey: not kept"
+mk darkred "#111111" "#eeeeee" "#e06c75"
+sed -i 's/^red = .*/red = "#2a1a1d"/' "$themes/darkred/colors.toml"
+{ run darkred >"$scratch/out" 2>&1 && grep -q 'ANSI lightened' "$scratch/out"; } || fail "dull ANSI: no rule"
+
+# ---- refusals: nothing is written
+new_home c
+mk ok "#1e222a" "#abb2bf" "#61afef"
+mkdir -p "$themes/nocolors" "$themes/missing" "$themes/badhex"
+printf 'background = "#101010"\nforeground = "#eeeeee"\nred = "#e06c75"\nyellow = "#e5c07b"\ngreen = "#98c379"\nblue = "#61afef"\nmagenta = "#c678dd"\n' >"$themes/missing/colors.toml"
+mk badhex "#1e222a" "#abb2bf" "#61afef"
+sed -i 's/^green = .*/green = "lime"/' "$themes/badhex/colors.toml"
+before=$(tree_sum "$themes")
+for case in "nope:not installed" "nocolors:no colors.toml" "missing:cyan" "badhex:green" "../ok:not a theme name" "a/b:not a theme name" ".hidden:not a theme name" "ok/../ok:not a theme name" ":not a theme name"; do
+  name=${case%%:*}
+  want=${case#*:}
+  run "$name" >"$scratch/out" 2>&1 && fail "refusal: '$name' was accepted"
+  grep -q "$want" "$scratch/out" || fail "refusal: '$name' did not say '$want': $(cat "$scratch/out")"
+done
+[[ $(tree_sum "$themes") == "$before" ]] || fail "refusals changed the themes folder"
+# a target that is not ours
+mkdir -p "$themes/windows-ok" && echo mine >"$themes/windows-ok/colors.toml"
+run ok >"$scratch/out" 2>&1 && fail "a foreign windows-ok was overwritten"
+{ grep -q 'not a dressed theme made by this command' "$scratch/out" && [[ $(cat "$themes/windows-ok/colors.toml") == mine ]]; } || fail "foreign target: not refused cleanly"
+echo '{"look": "macos"}' >"$themes/windows-ok/.dressed"
+run ok >/dev/null 2>&1 && fail "a .dressed of another look was overwritten"
+run --remove ok >/dev/null 2>&1 && fail "--remove removed a folder that is not ours"
+[[ -d $themes/windows-ok ]] || fail "--remove deleted a foreign folder"
+# a source that is already an Omadows theme
+mkdir -p "$themes/omadows" && cp "$root/themes/omadows/colors.toml" "$themes/omadows/" && echo x >"$themes/omadows/.omadows"
+run omadows >"$scratch/out" 2>&1 && fail "an Omadows theme was dressed"
+grep -q 'already an Omadows theme' "$scratch/out" || fail "omadows source: wrong message"
+# a symlinked colors.toml is not read
+mkdir -p "$themes/linked" && ln -s "$themes/ok/colors.toml" "$themes/linked/colors.toml"
+run linked >"$scratch/out" 2>&1 && fail "a symlinked colors.toml was read"
+
+# ---- list and remove
+new_home d
+mk one "#1e222a" "#abb2bf" "#61afef"
+mk two "#1e222a" "#abb2bf" "#61afef"
+run --list 2>&1 | grep -q 'No dressed themes' || fail "list: not empty at first"
+{ run one >/dev/null && run two >/dev/null; } || fail "dress one and two failed"
+run --list >"$scratch/out"
+{ grep -q '^windows-one  from one  dark' "$scratch/out" && grep -q '^windows-two  from two' "$scratch/out"; } || fail "list: $(cat "$scratch/out")"
+mkdir -p "$themes/two/backgrounds" && echo x >"$themes/two/backgrounds/1.jpg" && run two >/dev/null
+rm -rf "$themes/two/backgrounds"
+run --list | grep -q 'windows-two.*1 wallpaper link(s) broken' || fail "list: a broken wallpaper link is not reported"
+rm -rf "$themes/one"
+run --list | grep -q 'windows-one.*source theme is gone' || fail "list: a missing source is not reported"
+echo windows-one >"$home/.local/state/omarchy/current/theme.name"
+run --remove one >"$scratch/out" 2>&1 && fail "the active theme was removed"
+[[ -d $themes/windows-one ]] || fail "--remove deleted the active theme"
+echo other >"$home/.local/state/omarchy/current/theme.name"
+{ run --remove one >/dev/null 2>&1 && [[ ! -e $themes/windows-one ]]; } || fail "--remove one did not remove windows-one"
+{ run --remove windows-two >/dev/null 2>&1 && [[ ! -e $themes/windows-two ]]; } || fail "--remove windows-two (the full name) did not work"
+[[ -d $themes/two || ! -e $themes/two ]] || fail "--remove touched a source"
+run --remove ../x >/dev/null 2>&1 && fail "--remove accepted a path"
+run >/dev/null 2>&1 && fail "no arguments were accepted"
+
+# ---- Omarchy's own theme, and a git clone: read only, commit recorded
+new_home e
+mkdir -p "$omarchy/themes/stock/backgrounds"
+cat >"$omarchy/themes/stock/colors.toml" <<'EOF'
+background = "#2e3440"
+foreground = "#d8dee9"
+accent = "#81a1c1"
+red = "#bf616a"
+yellow = "#ebcb8b"
+green = "#a3be8c"
+cyan = "#88c0d0"
+blue = "#81a1c1"
+magenta = "#b48ead"
+EOF
+echo bg >"$omarchy/themes/stock/backgrounds/1.png"
+before=$(tree_sum "$omarchy/themes")
+run stock >"$scratch/out" 2>&1 || fail "dress of an Omarchy theme failed: $(cat "$scratch/out")"
+{ [[ -L $themes/windows-stock/backgrounds/1.png ]] && [[ $(tree_sum "$omarchy/themes") == "$before" ]]; } || fail "Omarchy's theme: not linked, or changed"
+mk cloned "#1e222a" "#abb2bf" "#61afef"
+mkdir -p "$themes/cloned/.git/refs/heads"
+echo "ref: refs/heads/main" >"$themes/cloned/.git/HEAD"
+echo 0123456789abcdef0123456789abcdef01234567 >"$themes/cloned/.git/refs/heads/main"
+{ run cloned >/dev/null 2>&1 && grep -q '"sourceCommit": "0123456789abcdef0123456789abcdef01234567"' "$themes/windows-cloned/.dressed"; } || fail "cloned: the source commit is not recorded"
+[[ ! -e $themes/windows-cloned/.git ]] || fail "cloned: .git was carried"
+echo 1111111111111111111111111111111111111111 >"$themes/cloned/.git/refs/heads/main"
+run --list | grep -q 'windows-cloned.*source updated' || fail "list: an updated source is not reported"
+[[ ! -e $home/omarchy-calls ]] || fail "dress called Omarchy: $(cat "$home/omarchy-calls")"
+
+((failed == 0)) && echo "dress: ok"
+exit "$failed"

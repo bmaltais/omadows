@@ -46,6 +46,9 @@ else
   echo "skip: magick not found, ./accent not tested"
 fi
 
+# ---- ./dress: the colour rules (and that the shipped terminal files are what dress_files renders), then the command in scratch homes
+python3 -I "$root/tests/dress_test.py" >"$scratch/dress.out" 2>&1 || { cat "$scratch/dress.out"; fail "dress: colour tests"; }
+
 # ---- backgrounds: at least two per theme, 16:9 (the drawn blooms 3840x2160, the AI-generated ones 1920x1080), small, listed in CREDITS.md
 [[ -f $root/CREDITS.md ]] || fail "CREDITS.md missing"
 for t in "$root"/themes/*/; do
@@ -120,6 +123,7 @@ grep -qE '^background-opacity = 0\.9[0-9]*$' "$root/themes/omadows/ghostty.conf"
 "$root/tests/taskview.sh" || failed=1
 "$root/tests/extras.sh" || failed=1
 command -v magick >/dev/null && { "$root/tests/accent.sh" || failed=1; }
+"$root/tests/dress.sh" || failed=1
 
 # ---- shell scripts
 if command -v shellcheck >/dev/null; then

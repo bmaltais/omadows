@@ -1,0 +1,203 @@
+#!/usr/bin/env python3
+"""The colour logic of `omadows dress` (colour/dress_colour.py, colour/dress_files.py) on hand-made palettes. No file is touched
+except Omarchy's own parser being run on fixtures, when it is installed."""
+import random
+import shutil
+import subprocess
+import sys
+import tempfile
+import tomllib
+import unittest
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT / "colour"))
+import accent_colour as ac  # noqa: E402
+import dress_colour as dc  # noqa: E402
+import dress_files as df  # noqa: E402
+
+ANSI = """red = "#e06c75"
+yellow = "#e5c07b"
+green = "#98c379"
+cyan = "#56b6c2"
+blue = "#61afef"
+magenta = "#c678dd"
+"""
+
+
+def theme(background="#1e222a", foreground="#abb2bf", accent="#61afef", extra="", ansi=ANSI):
+    return f'background = "{background}"\nforeground = "{foreground}"\naccent = "{accent}"\n{ansi}{extra}'
+
+
+def adapt(text, force=None):
+    return dc.adapt(dc.resolve_source(text), force)
+
+
+class Resolve(unittest.TestCase):
+    def test_a_plain_palette_gets_every_key_omarchy_resolves(self):
+        got = dc.resolve_source(theme())
+        for key in ("accent", "background", "foreground", "red", "yellow", "green", "cyan", "blue", "magenta", "orange", "brown",
+                    "bright_red", "bright_blue", "muted", "dark_background", "lighter_background", "bright_foreground", "mode"):
+            self.assertIn(key, got)
+        self.assertEqual(got["mode"], "dark")
+        self.assertEqual(got["orange"], got["yellow"])  # omarchy: orange falls back to yellow
+        self.assertEqual(got["bright_red"], ac.to_hex(*[int(c * 0.8 + 255 * 0.2 + 0.5) for c in ac.parse_hex(got["red"])]))
+
+    def test_mode_precedence(self):
+        self.assertEqual(dc.resolve_source(theme(background="#fafafa"))["mode"], "light")
+        self.assertEqual(dc.resolve_source(theme(background="#fafafa", extra='mode = "dark"\n'))["mode"], "dark")
+        self.assertEqual(dc.resolve_source(theme(extra='theme_type = "Light"\n'))["mode"], "light")
+        self.assertEqual(dc.resolve_source(theme(), light_mode_file=True)["mode"], "light")
+        self.assertEqual(dc.resolve_source(theme(extra='mode = "sepia"\n'))["mode"], "dark")  # unknown: auto-detect
+
+    def test_the_old_short_names_and_ansi_slots(self):
+        text = 'bg = "#101010"\nfg = "#eeeeee"\ncolor1 = "#d00000"\ncolor2 = "#00d000"\ncolor3 = "#d0d000"\ncolor4 = "#0000d0"\ncolor5 = "#d000d0"\ncolor6 = "#00d0d0"\n'
+        got = dc.resolve_source(text)
+        self.assertEqual((got["background"], got["foreground"], got["red"], got["accent"]), ("#101010", "#eeeeee", "#d00000", "#0000d0"))
+        self.assertEqual(dc.resolve_source(theme(ansi=ANSI.replace("magenta", "purple")))["magenta"], "#c678dd")
+
+    def test_uppercase_and_tables_are_read(self):
+        got = dc.resolve_source(theme(accent="#AABBCC", extra="[extra]\norange = \"#FF8800\"\n"))
+        self.assertEqual((got["accent"], got["orange"]), ("#aabbcc", "#ff8800"))
+
+    def test_a_missing_or_bad_colour_names_its_key(self):
+        for key in ("cyan", "red", "background", "foreground"):
+            text = "\n".join(line for line in theme().splitlines() if not line.startswith(key)) + "\n"
+            with self.assertRaisesRegex(dc.SourceError, key):
+                dc.resolve_source(text)
+        with self.assertRaisesRegex(dc.SourceError, "accent"):
+            dc.resolve_source(theme(accent="blue"))
+        with self.assertRaisesRegex(dc.SourceError, "red"):
+            dc.resolve_source(theme(ansi=ANSI.replace('"#e06c75"', '"#e06"')))
+        with self.assertRaisesRegex(dc.SourceError, "valid TOML"):
+            dc.resolve_source("accent = \n")
+
+    def test_it_agrees_with_omarchys_own_parser(self):
+        parser = shutil.which("omarchy-theme-color") or "/usr/share/omarchy/bin/omarchy-theme-color"
+        if not Path(parser).is_file():
+            self.skipTest("omarchy-theme-color not installed")
+        legacy = 'bg = "#101010"\nfg = "#eeeeee"\ncolor1 = "#d00000"\ncolor2 = "#00d000"\ncolor3 = "#d0d000"\ncolor4 = "#0000d0"\ncolor5 = "#d000d0"\ncolor6 = "#00d0d0"\n'
+        for text in (theme(), theme(background="#fafafa", foreground="#202020"), legacy, theme(extra='orange = "#ff8800"\nmuted = "#777777"\n')):
+            with tempfile.TemporaryDirectory() as tmp:
+                (Path(tmp) / "colors.toml").write_text(text)
+                out = subprocess.run([parser, "--file", str(Path(tmp) / "colors.toml"), "--all"], capture_output=True, text=True, check=True).stdout
+            theirs = dict(line.split("\t") for line in out.splitlines())
+            ours = dc.resolve_source(text)
+            for key, value in ours.items():
+                self.assertEqual(theirs[key].lower(), value, f"{key} differs from omarchy-theme-color")
+
+
+class Adapt(unittest.TestCase):
+    def check_contrast(self, result):
+        p, surface = result.palette, result.palette["background"]
+        self.assertGreaterEqual(ac.contrast(p["accent"], surface), 4.5)
+        self.assertGreaterEqual(ac.contrast(p["selection_foreground"], p["selection_background"]), 7)
+        self.assertGreaterEqual(ac.contrast(p["foreground"], surface), 7)
+        for key in (*dc.ANSI_KEYS, "muted"):
+            self.assertGreaterEqual(ac.contrast(p[key], surface), 3, key)
+
+    def test_every_output_key_is_a_colour_and_the_mode_follows_the_theme(self):
+        dark, light = adapt(theme()), adapt(theme(background="#fdf6e3", foreground="#586e75", accent="#268bd2"))
+        for result, mode, surface in ((dark, "dark", "#202020"), (light, "light", "#f3f3f3")):
+            self.assertEqual(set(result.palette), set(dc.OUTPUT_KEYS))
+            self.assertEqual((result.palette["mode"], result.palette["background"]), (mode, surface))
+            for key, value in result.palette.items():
+                if key != "mode":
+                    self.assertRegex(value, r"^#[0-9a-f]{6}$", key)
+            self.check_contrast(result)
+
+    def test_surfaces_are_fixed_and_the_rule_says_so(self):
+        result = adapt(theme(background="#770077"))
+        self.assertEqual({k: result.palette[k] for k in dc.SURFACE_KEYS}, {k: dc.FLUENT["dark"][k] for k in dc.SURFACE_KEYS})
+        self.assertTrue(any(rule.startswith("surfaces:") for rule in result.rules))
+
+    def test_a_readable_accent_and_foreground_are_kept(self):
+        result = adapt(theme(foreground="#d4be98", accent="#7daea3"))
+        self.assertEqual((result.palette["foreground"], result.palette["accent"]), ("#d4be98", "#7daea3"))
+        self.assertFalse(any("accent clamped" in r or "foreground" in r for r in result.rules))
+
+    def test_a_dark_accent_is_clamped_by_lightness_only(self):
+        result = adapt(theme(accent="#203060"))
+        self.assertNotEqual(result.palette["accent"], "#203060")
+        self.assertAlmostEqual(ac.hue(result.palette["accent"]), ac.hue("#203060"), delta=4)
+        self.assertTrue(any(r.startswith("accent clamped") for r in result.rules))
+        self.check_contrast(result)
+
+    def test_a_low_contrast_foreground_falls_back_to_the_fluent_text(self):
+        result = adapt(theme(background="#202020", foreground="#4a4a4a"))
+        self.assertEqual(result.palette["foreground"], dc.FLUENT["dark"]["foreground"])
+        self.assertTrue(any(r.startswith("foreground") for r in result.rules))
+
+    def test_neon_keeps_its_hue_and_caps_the_selection(self):
+        result = adapt(theme(accent="#00ff9c"))
+        self.assertTrue(any(r.startswith("neon accent") for r in result.rules))
+        self.assertAlmostEqual(ac.hue(result.palette["accent"]), ac.hue("#00ff9c"), delta=3)
+        self.assertLessEqual(ac.to_hsl(result.palette["selection"])[1], dc.SELECTION_SATURATION_MAX + 0.03)
+        self.check_contrast(result)
+        # the deep Fluent blue is saturated but not neon
+        self.assertFalse(dc.is_neon("#0067c0"))
+        self.assertFalse(any(r.startswith("neon") for r in adapt(theme(background="#f3f3f3", foreground="#202020", accent="#0067c0")).rules))
+
+    def test_a_grey_accent_that_reads_is_kept_and_one_that_does_not_is_lightened(self):
+        kept = adapt(theme(accent="#9aa0a6"))
+        self.assertEqual(kept.palette["accent"], "#9aa0a6")
+        self.assertTrue(any(r.startswith("grey accent") for r in kept.rules))
+        lightened = adapt(theme(accent="#303030"))
+        self.assertGreaterEqual(ac.contrast(lightened.palette["accent"], "#202020"), 4.5)
+        self.assertLess(ac.to_hsl(lightened.palette["accent"])[1], 0.05)  # still grey
+
+    def test_dull_ansi_colours_are_lightened_and_the_rest_stay_verbatim(self):
+        ansi = ANSI.replace("#e06c75", "#303a60")  # red that vanishes on #202020
+        result = adapt(theme(ansi=ansi))
+        self.assertNotEqual(result.palette["red"], "#303a60")
+        self.assertGreaterEqual(ac.contrast(result.palette["red"], "#202020"), 3)
+        self.assertEqual(result.palette["green"], "#98c379")
+        self.assertTrue(any(r.startswith("ANSI lightened") and "red #303a60" in r for r in result.rules))
+
+    def test_a_forced_mode_resolves_contrast_on_the_other_surfaces(self):
+        result = adapt(theme(), "light")
+        self.assertEqual((result.palette["mode"], result.palette["background"]), ("light", "#f3f3f3"))
+        self.assertTrue(any(r.startswith("mode forced to light") for r in result.rules))
+        self.check_contrast(result)
+        self.assertFalse(any("mode forced" in r for r in adapt(theme(background="#fafafa", foreground="#202020"), "light").rules))  # the theme is light already
+
+    def test_the_guarantees_hold_for_any_palette(self):
+        rng = random.Random(7)
+        names = ("accent", "foreground", "background", "red", "yellow", "green", "cyan", "blue", "magenta", "muted")
+        for _ in range(300):
+            text = "".join(f'{n} = "#%02x%02x%02x"\n' % (rng.randrange(256), rng.randrange(256), rng.randrange(256)) for n in names)
+            for force in (None, "dark", "light"):
+                result = dc.adapt(dc.resolve_source(text), force)
+                self.check_contrast(result)
+
+
+class Files(unittest.TestCase):
+    """The shipped themes' hyprland.lua, foot.ini and ghostty.conf are what dress_files renders from their palettes: one source of truth."""
+
+    def shipped(self, name):
+        folder = ROOT / "themes" / name
+        palette = tomllib.loads((folder / "colors.toml").read_text())
+        palette["selection_background"], palette["selection_foreground"] = palette["selection"], palette["bright_foreground"]
+        return folder, palette
+
+    def test_the_shipped_terminal_files_are_rendered_from_their_palettes(self):
+        for name, title, label in (("omadows", "Omadows (dark)", "Omadows"), ("omadows-light", "Omadows Light", "Omadows Light")):
+            folder, palette = self.shipped(name)
+            self.assertEqual(df.foot_ini(palette), (folder / "foot.ini").read_text(), f"{name} foot.ini")
+            self.assertEqual(df.ghostty_conf(palette, label), (folder / "ghostty.conf").read_text(), f"{name} ghostty.conf")
+            self.assertEqual(df.hyprland_lua(palette, title), (folder / "hyprland.lua").read_text(), f"{name} hyprland.lua")
+
+    def test_colors_toml_round_trips(self):
+        palette = adapt(theme()).palette
+        self.assertEqual(tomllib.loads(df.colors_toml(palette)), palette)
+
+
+class Derive(unittest.TestCase):
+    def test_the_selection_cap_changes_nothing_by_default(self):
+        self.assertEqual(ac.derive("#2b88d8", "#202020", "#ffffff"), ac.derive("#2b88d8", "#202020", "#ffffff", None))
+        capped = ac.derive("#00ff9c", "#202020", "#ffffff", 0.5)
+        self.assertLessEqual(ac.to_hsl(capped.selection)[1], 0.53)
+
+
+if __name__ == "__main__":
+    unittest.main()
