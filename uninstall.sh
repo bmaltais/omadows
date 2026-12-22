@@ -34,6 +34,17 @@ for name in "${ours[@]}"; do
 done
 ((${#ours[@]} > 0)) || echo "uninstall: no omadows themes in $dest"
 rm -f "$state/previous-theme"
+
+# The workspace layout install.sh --floating replaced.
+if [[ -f $state/previous-layout ]]; then
+  previous_layout=$(cat "$state/previous-layout")
+  if omarchy-hyprland-workspace-layout-default "$previous_layout"; then
+    echo "workspace layout back to $previous_layout"
+    rm -f "$state/previous-layout"
+  else
+    echo "uninstall: could not set the layout back to $previous_layout; run: omarchy hyprland workspace layout default $previous_layout" >&2
+  fi
+fi
 rmdir "$state" 2>/dev/null || true
 
 # The keys lived in the theme folders. Your no-keys file, if you made one, is yours: it stays.

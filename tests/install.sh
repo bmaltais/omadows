@@ -85,5 +85,23 @@ expect "uninstall, other theme active" run "$root/uninstall.sh"
 [[ ! -e $home/omarchy-calls ]] || fail "uninstall: switched theme although no Omadows theme was active"
 [[ ! -e $themes/omadows ]] || fail "uninstall: left a folder"
 
+
+# --floating: records the earlier layout once, sets floating, and uninstall puts it back
+cat >"$scratch/bin/omarchy-hyprland-workspace-layout-default" <<'STUB'
+#!/bin/bash
+f=$HOME/layout
+if (($# == 0)); then cat "$f" 2>/dev/null || echo dwindle; else echo "$1" >"$f"; fi
+STUB
+chmod +x "$scratch/bin/omarchy-hyprland-workspace-layout-default"
+new_home floating tokyo-night
+expect "install --floating" run "$root/install.sh" --floating
+[[ $(cat "$home/layout") == floating ]] || fail "--floating: layout not set to floating"
+[[ $(cat "$home/.local/state/omadows/previous-layout") == dwindle ]] || fail "--floating: earlier layout not recorded"
+expect "install --floating again" run "$root/install.sh" --floating
+[[ $(cat "$home/.local/state/omadows/previous-layout") == dwindle ]] || fail "--floating twice: recorded floating as the original"
+expect "uninstall after --floating" run "$root/uninstall.sh"
+[[ $(cat "$home/layout") == dwindle ]] || fail "uninstall: layout not put back"
+[[ ! -e $home/.local/state/omadows/previous-layout ]] || fail "uninstall: left previous-layout"
+run "$root/install.sh" --bogus >/dev/null 2>&1 && fail "install: accepted an unknown flag"
 ((failed == 0)) && echo "install tests: ok"
 exit "$failed"

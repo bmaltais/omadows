@@ -1,7 +1,16 @@
 #!/bin/bash
 # Installs the Omadows themes into ~/.config/omarchy/themes. Safe to run again: that is also how you
 # update. It does not switch theme; it prints the commands that do. Needs no root.
+# --floating also makes new windows float (Windows-style: titlebars, drag, snap), the way Omarchy's
+# Appearance > Workspace Layout does; uninstall.sh puts the earlier default back.
 set -eu
+
+floating=0
+case ${1:-} in
+  "") ;;
+  --floating) floating=1 ;;
+  *) echo "usage: install.sh [--floating]" >&2; exit 1 ;;
+esac
 
 here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 dest=$HOME/.config/omarchy/themes
@@ -42,6 +51,21 @@ active=$(cat "$HOME/.local/state/omarchy/current/theme.name" 2>/dev/null || true
 if [[ -n $active && ! -f $dest/$active/$marker ]]; then
   mkdir -p "$state"
   echo "$active" >"$state/previous-theme"
+fi
+
+if ((floating)); then
+  previous_layout=$(omarchy-hyprland-workspace-layout-default 2>/dev/null || true)
+  if [[ -z $previous_layout ]]; then
+    echo "install: could not read the workspace layout; leaving it alone." >&2
+  else
+    mkdir -p "$state"
+    # Keep the first recorded layout: running this twice must not record "floating" as the original.
+    [[ -f $state/previous-layout ]] || echo "$previous_layout" >"$state/previous-layout"
+    omarchy-hyprland-workspace-layout-default floating || echo "install: could not set the floating layout." >&2
+  fi
+else
+  echo
+  echo "For Windows-style floating windows, run: ./install.sh --floating"
 fi
 
 echo

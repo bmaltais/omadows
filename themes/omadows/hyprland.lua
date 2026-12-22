@@ -6,7 +6,7 @@ require(theme .. "omadows").apply({
   blur = { brightness = 0.9, vibrancy = 0.2, vibrancy_darkness = 0.0 },
   bar = {
     color = "rgba(202020f2)", inactive = "rgba(2b2b2bf2)",
-    text = "rgb(f3f3f3)", glyph = "rgb(f3f3f3)", button_inactive = "rgba(ffffff59)",
+    text = "rgb(f3f3f3)", glyph = "rgb(f3f3f3)", button_inactive = "rgba(00000000)",
   },
 })
 -- Windows-style keys. Skip them with an empty file ~/.config/omadows/no-keys.
