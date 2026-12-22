@@ -494,8 +494,9 @@ every rule that fired; `.dressed` in the folder records them, with the source th
 `colors.toml` is written from the parsed colours, never copied, because the shell, StartBar's `theme` colour scheme, the
 terminals and the app templates all read it. The look's `hyprland.lua`, `foot.ini`, `ghostty.conf` and Lua modules are
 written beside it, and the `.omadows` marker, so the appearance hook treats it as a theme of the look (`./uninstall.sh`
-removes dressed themes too). `./accent` dresses them again with its colour (see [Accent](#accent)); omalook does not yet know
-dressed themes. A dressed theme carries its own copy of the look's Lua modules: `./install.sh` and `./dress --refresh-modules`
+removes dressed themes too). `./accent` dresses them again with its colour (see [Accent](#accent)). With [omalook](https://github.com/bmaltais/omalook)
+the same commands run as `omalook dress THEME`, `omalook dress --install URL` and `omalook accent COLOR` (this look's
+`omalook.json` has a `dress` key naming them), and omalook knows dressed themes. A dressed theme carries its own copy of the look's Lua modules: `./install.sh` and `./dress --refresh-modules`
 bring them up to date, and `./dress --list` flags a stale copy. A `colors.toml` is read the way Omarchy reads it (line by line:
 a repeated key, an unused key with an odd colour, a `[header]` are fine; `mode` is light only when it says exactly `light`;
 `accent` falls back to `color4`). The colour rules are in `colour/dress_colour.py`, the files in

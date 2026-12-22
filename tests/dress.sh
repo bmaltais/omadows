@@ -11,6 +11,14 @@ trap 'rm -rf "$scratch"' EXIT
 failed=0
 fail() { echo "FAIL: $*"; failed=1; }
 
+# The manifest tells omalook that this look dresses (`omalook dress`, `omalook accent`): the two commands exist and run
+[[ $(jq -c '.dress' "$root/omalook.json") == '{"command":["./dress"],"accentCommand":["./accent"]}' ]] || fail "omalook.json: dress is not {command ./dress, accentCommand ./accent}"
+[[ -x $root/dress && -x $root/accent ]] || fail "omalook.json names ./dress and ./accent, which are not both executable"
+# and omalook, when it sits next to this repo, accepts the manifest
+if [[ -x $HOME/github/omalook/omalook ]]; then
+  "$HOME/github/omalook/omalook" validate "$root/omalook.json" >"$scratch/validate.out" 2>&1 || fail "omalook validate: $(cat "$scratch/validate.out")"
+fi
+
 # `omarchy` and `omarchy-theme-set` must never be called by ./dress.
 mkdir -p "$scratch/bin"
 for cmd in omarchy omarchy-theme-set; do
