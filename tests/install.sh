@@ -33,12 +33,13 @@ new_home a tokyo-night
 mkdir -p "$themes/mine" && echo keep >"$themes/mine/colors.toml"
 expect "install" run "$root/install.sh"
 for t in omadows omadows-light; do
-  for f in colors.toml hyprland.lua omadows.lua omadows_keys.lua ghostty.conf foot.ini .omadows; do
+  for f in colors.toml hyprland.lua omadows.lua omadows_keys.lua omadows_switcher.lua ghostty.conf foot.ini .omadows; do
     [[ -f $themes/$t/$f ]] || fail "install: $t/$f missing"
   done
   [[ -n $(ls "$themes/$t/backgrounds" 2>/dev/null) ]] || fail "install: $t has no backgrounds"
   cmp -s "$root/lua/omadows.lua" "$themes/$t/omadows.lua" || fail "install: $t/omadows.lua is not the shared file"
   cmp -s "$root/lua/omadows_keys.lua" "$themes/$t/omadows_keys.lua" || fail "install: $t/omadows_keys.lua is not the shared file"
+  cmp -s "$root/lua/omadows_switcher.lua" "$themes/$t/omadows_switcher.lua" || fail "install: $t/omadows_switcher.lua is not the shared file"
 done
 [[ $(cat "$home/.local/state/omadows/previous-theme" 2>/dev/null) == tokyo-night ]] || fail "install: previous theme not recorded"
 [[ ! -e $home/.config/omadows ]] || fail "install: made a config folder the user did not ask for"

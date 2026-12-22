@@ -25,6 +25,12 @@ photographed or taken from another work. They are released under the repo's MIT 
   (BSD-3-Clause).
 - Show desktop (Super+D) calls [StartBar](https://github.com/bmaltais/StartBar) (MIT, same author) when it is
   installed; nothing of it is copied.
+- The Alt+Tab switcher (`plugin-switcher/`, `lua/omadows_switcher.lua`) is original code. It follows Omarchy's own patterns
+  (MIT, [omacom/omarchy](https://github.com/omacom-io/omarchy)): the transparent, modifier-blind release bind of its
+  push-to-talk keys, guarded bind handles, and the dock's way of bringing a minimized window back; and
+  [StartBar](https://github.com/bmaltais/StartBar) (MIT, same author) for window pictures through Quickshell's screencopy. No code is
+  copied. It is tested with [omarchy-plugin-devkit](https://github.com/bmaltais/omarchy-plugin-devkit) (MIT, same author), which is
+  not part of what ships.
 - The palettes are original, chosen to feel like Windows 11's neutral surfaces and blue accent. They
   are not copied from Windows Terminal's schemes or from any Microsoft file.
 

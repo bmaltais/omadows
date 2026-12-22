@@ -1,0 +1,15 @@
+{
+  "schemaVersion": 1,
+  "id": "io.github.bmaltais.omadows-switcher",
+  "name": "Omadows Alt+Tab",
+  "version": "0.1.0",
+  "author": "Bernard Maltais",
+  "license": "MIT",
+  "description": "A Windows 11-style Alt+Tab window switcher: one tile per window, in most-recently-used order",
+  "kinds": ["service"],
+  "keepLoaded": true,
+  "entryPoints": {
+    "service": "Service.qml"
+  },
+  "homepage": "https://github.com/bmaltais/omadows"
+}

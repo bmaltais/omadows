@@ -13,6 +13,7 @@
 --   Super+Shift+S       Region screenshot          (replaces Omarchy's maps web app)
 --   Ctrl+Shift+Esc      Task manager (btop)        (new)
 --   Alt+F4              Close window               (new)
+--   Alt+Tab             Window switcher            (replaces cycling focus; needs the omadows-switcher plugin)
 --   Super+arrows        Snap and maximize a floating window; a tiled window moves focus as before
 --
 -- The displaced actions get a key of their own: cycling the workspace layout moves to Super+Shift+L
@@ -20,6 +21,9 @@
 -- agent dialogue to Super+Alt+D. A key that your own ~/.config/hypr/bindings.lua binds is left to you.
 
 local M = {}
+
+-- This file's own name, to find omadows_switcher.lua beside it (the themes load both under one prefix).
+local PREFIX = ((...) or ""):match("^(.*%.)") or ""
 
 local TITLEBAR_HEIGHT = 30 -- Omarchy's, from default.hypr.workspace-modes
 local INSET = 8
@@ -98,15 +102,23 @@ end
 -- "SUPER + SHIFT + S" and "super+shift+s" are the same chord.
 local function squash(text) return (text:upper():gsub("%s+", "")) end
 
+local function named(keys) return M.user_binds:find(squash('"' .. keys .. '"'), 1, true) ~= nil end
+
 -- Takes a key for itself, unless the user's own bindings.lua names it: that file loads later and wins.
 -- Omarchy's default on the key (if any) goes first, and `moved` gives the actions it displaced a new key.
 local function take(keys, description, dispatcher, moved, options)
-  if M.user_binds:find(squash('"' .. keys .. '"'), 1, true) then return end
+  if named(keys) then return end
   hl.unbind(keys)
   o.bind(keys, description, dispatcher, options)
   for _, move in ipairs(moved or {}) do
     o.bind(move[1], move[2], move[3])
   end
+end
+
+-- The Alt+Tab switcher is a plugin: the key is taken only where it is installed and enabled (an entry in shell.json).
+local function switcher_enabled(config, switcher)
+  if not file_exists(config .. "/omarchy/plugins/" .. switcher.ID .. "/manifest.json") then return false end
+  return squash(read(config .. "/omarchy/shell.json")):find(squash('"id":"' .. switcher.ID .. '"'), 1, true) ~= nil
 end
 
 function M.apply()
@@ -141,6 +153,12 @@ function M.apply()
           { release = true, transparent = true, non_consuming = true })
       end
     end
+  end
+
+  -- Alt+Tab and Alt+Shift+Tab go together: if your own bindings.lua names either, the switcher is left out.
+  local switcher = require(PREFIX .. "omadows_switcher")
+  if switcher_enabled(config, switcher) and not named("ALT + TAB") and not named("ALT + SHIFT + TAB") then
+    switcher.apply(take)
   end
 
   take("SUPER + LEFT", "Snap left", arrow("l"))

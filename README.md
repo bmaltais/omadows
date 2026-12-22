@@ -21,6 +21,8 @@ omadows uses no Microsoft wallpaper, font, icon, sound or logo; the name only sa
   Selawik UI font. See [Inside apps](#inside-apps).
 - **Taskbar** (opt-in, `--taskbar`): [StartBar](https://github.com/bmaltais/StartBar) set up like the Windows 11
   taskbar, and a tap of Super for its Start menu. See [Taskbar](#taskbar).
+- **Alt+Tab** (opt-in, `--switcher`): a Windows 11-style window switcher, a card with one tile per window, in place
+  of Omarchy's blind focus cycling. See [Alt+Tab](#alttab).
 - **Keys**: see below.
 
 ## Install
@@ -28,14 +30,15 @@ omadows uses no Microsoft wallpaper, font, icon, sound or logo; the name only sa
 ```bash
 git clone <this repo>
 cd omadows
-./install.sh --floating --appearance --taskbar   # all three are opt-in; without them nothing else of yours is changed
+./install.sh --floating --appearance --taskbar --switcher   # all four are opt-in; without them nothing else of yours is changed
 ```
 
 `--floating` makes windows float by default, as in Windows: titlebars, dragging and snapping only apply to
 floating windows. It sets Omarchy's default workspace layout (Appearance > Workspace Layout); `uninstall.sh`
 puts the earlier one back. Workspaces with windows on them keep their current layout.
 
-`--appearance` is described under [Inside apps](#inside-apps), `--taskbar` under [Taskbar](#taskbar).
+`--appearance` is described under [Inside apps](#inside-apps), `--taskbar` under [Taskbar](#taskbar), `--switcher`
+under [Alt+Tab](#alttab).
 
 It copies `omadows` and `omadows-light` into `~/.config/omarchy/themes/`, and refuses to overwrite a folder of
 that name that it did not make. It does not switch theme. Do that with:
@@ -61,6 +64,7 @@ no Windows keys, with the colours only.
 | Super+Shift+S | Region screenshot, copied and saved | Google Maps web app |
 | Ctrl+Shift+Esc | Task manager (btop in a terminal) | (free) |
 | Alt+F4 | Close the window | (free) |
+| Alt+Tab / Alt+Shift+Tab | Window switcher (needs `--switcher`; see [Alt+Tab](#alttab)) | Focus the next / previous window, with nothing on screen |
 | Super+Left / Right | Snap a floating window to the left or right half | Move focus |
 | Super+Up | Maximize a floating window | Move focus |
 | Super+Down | Restore a maximized floating window, else minimize it | Move focus |
@@ -106,6 +110,68 @@ part is a key, so it comes with the themes (no flag), not with `--taskbar`; the 
 `~/.local/state/omadows/taskbar.json`; running it again does not record the preset as the original.
 `uninstall.sh` puts each key back, or deletes it if it was absent, but only where the current value is still the
 preset's: a value you changed since is left alone and reported.
+
+## Alt+Tab
+
+`./install.sh --switcher` installs a shell plugin, `io.github.bmaltais.omadows-switcher` (the folder `plugin-switcher/`),
+into `~/.config/omarchy/plugins/` and enables it with `omarchy plugin enable`. Until then Alt+Tab is Omarchy's own
+`cycle_next`, which changes focus and shows nothing. With the plugin, the themes take Alt+Tab and Alt+Shift+Tab for it
+(they load at `omarchy theme set`, so run that again after installing).
+
+**What you see and do.** A card appears in the middle of the monitor you are working on, with one tile per window
+of that monitor, from every workspace: a live picture of the window, its app icon and its title. The card is the theme's
+own background, a little see-through (blurred behind it where Hyprland's blur is on), and the selected tile has a border and fill in the
+theme's accent. Hold Alt:
+
+| Key | Does |
+| --- | --- |
+| Tab / Shift+Tab | next / previous tile; the tiles are in most-recently-used order and the window you are in comes first, so one Tab selects the window you were in before |
+| Left, Right, Up, Down | move between tiles (Up and Down a whole row, once there are more tiles than fit one row) |
+| the mouse | moving it over a tile selects it; a click focuses that window; a click beside the card calls it off |
+| release Alt | focus the selected window (switching workspace if it is on another one) and close the card |
+| Escape | call it off, nothing changes |
+
+A quick tap of Alt+Tab (Alt let go within a tenth of a second) switches to the previous window and never draws the
+card. A *minimized* window (Omarchy's minimize moves it to `special:minimized`) is listed with a "Minimized" badge and,
+when picked, comes back to the workspace you are on, the way Omarchy's dock brings it back. A *scratchpad* window is
+listed with a badge. Windows hidden by StartBar's Show desktop, or on any other special workspace, are left out: focusing
+one would show all of them. Holding Tab does not repeat.
+
+**How it sees the keys, and why.** Three ways to see the release of Alt were weighed:
+
+1. *A layer-shell card that takes the keyboard* (`keyboardFocus: Exclusive`) gets the Alt release as an ordinary key
+   event. Rejected: the card appears some tens of milliseconds after the key press, because the key reaches the shell through a
+   new `omarchy-shell` process, so a quick tap lets go of Alt before the card has the keyboard and the release goes to the old
+   window; the card would be left up. And a hung or crashed shell would hold the keyboard.
+2. *A Hyprland submap* for the session. Rejected: it switches off every other bind while it lasts, and one that is
+   never reset is worse than a stuck card.
+3. **Hyprland's own keys (chosen).** `lua/omadows_switcher.lua` binds Alt+Tab, Alt+Shift+Tab and the release of Alt (a
+   transparent release bind that ignores modifiers, the form Omarchy's push-to-talk keys use: a plain release bind is
+   skipped once another key was released during the hold). The compositor knows exactly when Alt goes up, so there is
+   no race with the card. The card has **no keyboard focus at all**; the arrow keys and Escape are binds that exist
+   switched off and are switched on only while a session is open.
+
+Each key sends the plugin one message, `omarchy-shell io.github.bmaltais.omadows-switcher sync SESSION N H V FINAL`,
+carrying the whole state of the session (net left-right and up-down steps, whether it ended) and a counter. They are
+separate processes and can arrive out of order; the plugin drops a message older than one it has seen, and loses
+nothing by it (`plugin-switcher/SwitcherModel.js`, tested in `tests/switcher_model.test.js`). A tap is a session that
+starts with its own release.
+
+**It cannot leave the keyboard grabbed**, because it never takes it. The remaining failure is a card or the arrow
+keys left on, and there are two timeouts against it: Hyprland's side ends a session 15 s after its last key (and
+switches the arrow keys off even if the plugin is dead), the plugin's side hides the card after 20 s.
+
+**Left alone.** If your own `~/.config/hypr/bindings.lua` binds Alt+Tab or Alt+Shift+Tab, the switcher is left out
+entirely; `~/.config/omadows/no-keys` turns it off with the other keys; and the keys exist only where the plugin is
+installed and enabled (a manifest in `~/.config/omarchy/plugins` and an entry in `shell.json`). Not installed: Alt+Tab
+is Omarchy's.
+
+**Undo.** `uninstall.sh` disables and removes the plugin (only a folder with the `.omadows` marker; a foreign folder of the
+same name is never touched, and `install.sh --switcher` refuses to start over one). The keys go with the themes.
+
+**Limits.** Clicking a tile (or beside the card) ends the session in the plugin, but Hyprland still counts Alt as held
+until you let go, so the arrow keys and Escape stay taken for those moments. Windows of other monitors are not listed. The blur
+behind the card needs Hyprland's blur on, as the themes set it.
 
 ## Inside apps
 
@@ -169,7 +235,7 @@ Omarchy sets up its titlebars after a theme's `hyprland.lua` has loaded. `lua/om
 theme) wraps that step: Omarchy does its work, then omadows lays its titlebar options and buttons on top. If the
 titlebar plugin is missing, or Omarchy renames or changes those internals, the wrapper steps aside and you get
 Omarchy's own titlebars, with no config error. Blur is set again after Omarchy's Glassy toggles (which load after
-the theme), but never switched on or off by omadows. `lua/omadows_keys.lua` holds the keys.
+the theme), but never switched on or off by omadows. `lua/omadows_keys.lua` holds the keys, `lua/omadows_switcher.lua` the Alt+Tab ones.
 
 ## Limits
 
@@ -186,8 +252,16 @@ the theme), but never switched on or off by omadows. `lua/omadows_keys.lua` hold
 `scripts/check` runs in a few seconds and needs no compositor: Lua syntax, unit tests of both Lua modules against
 a mock of Hyprland, palette and contrast checks, wallpaper sizes, the terminal files against Omarchy's own
 templates, and install / reinstall / refuse-foreign / uninstall in scratch homes, `--appearance` included (fake
-pinned archives, a stub `gsettings`, `curl` and `hyprctl`; no network) and `--taskbar` (a fixture `shell.json`). It never touches your real `~/.config`,
+pinned archives, a stub `gsettings`, `curl` and `hyprctl`; no network) and `--taskbar` (a fixture `shell.json`) and `--switcher` (stub `omarchy` and `omarchy-shell`), the Alt+Tab keys against the mock
+and the switcher's logic under Node (`tests/switcher_model.test.js`). It never touches your real `~/.config`,
 `~/.local` or settings. What it cannot show is how the result looks on a real desktop, or that a tap of Super fires the Start menu there.
+
+`scripts/switcher-dev` runs the Alt+Tab plugin in the devkit's nested test session
+([omarchy-plugin-devkit](https://github.com/bmaltais/omarchy-plugin-devkit), a second Hyprland and Omarchy shell out of reach of your
+mouse and keyboard): `OMARCHY_PATH=/usr/share/omarchy scripts/switcher-dev up`, `run foot -a foot sleep 600` for windows, then
+`sync SESSION N H V FINAL` sends the plugin the message a key would, `shot FILE` takes a picture, `layout` says where the tiles are, `down`
+ends it (`SWITCHER_THEME=omadows-light` for the light palette). The session has a bare Hyprland config, so the Lua keys
+cannot be driven there; see CREDITS.md and the handoff notes for what was and was not proven.
 
 `scripts/make-wallpapers.py` (python3, numpy, ImageMagick) draws the wallpapers again.
 

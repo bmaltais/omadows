@@ -1,0 +1,12 @@
+#!/usr/bin/env bash
+# The devkit's `dev` (omarchy-plugin-devkit), run for the Alt+Tab plugin: a nested Hyprland and Omarchy shell out of reach
+# of your mouse and keyboard (the one allowed touch of the real Hyprland is its headless monitor). Always run it as
+#   OMARCHY_PATH=/usr/share/omarchy DEV_WATCH=0 QT_QPA_PLATFORMTHEME= scripts/switcher-dev up
+# (QT_QPA_PLATFORMTHEME= because qtengine makes Quickshell crash in the session; StartBar's devkit.conf does the same).
+# Not run by scripts/check. Set OMADOWS_DEVKIT to the kit's checkout if it is not at the default.
+here=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
+kit=${OMADOWS_DEVKIT:-$HOME/StartFS/github/omarchy-plugin-devkit}/bin/dev
+[[ -x $kit ]] || { echo "switcher-dev: no devkit at $kit (set OMADOWS_DEVKIT)" >&2; exit 1; }
+export DEVKIT_APP_ROOT=$here/plugin-switcher DEVKIT_CONF=$here/scripts/switcher-devkit.conf
+export OMARCHY_PATH=${OMARCHY_PATH_DEV:-/usr/share/omarchy} DEV_WATCH=${DEV_WATCH:-0} QT_QPA_PLATFORMTHEME=
+exec "$kit" "$@"

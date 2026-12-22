@@ -138,12 +138,23 @@ os.execute("rm -rf '" .. state_home .. "/omadows'")
 -- ---------------------------------------------------------------- the keys
 local function keys_world(opts)
   opts = opts or {}
-  local k = { binds = {}, unbinds = {}, dispatched = {}, exec = {} }
+  local k = { layer_rules = {}, binds = {}, raw = {}, timers = {}, unbinds = {}, dispatched = {}, exec = {} }
   local active = opts.window
   _G.hl = {
     plugin = opts.bars and { hyprbars = {} } or nil,
     unbind = function(keys) k.unbinds[#k.unbinds + 1] = keys; k.binds[keys] = nil end,
-    bind = function(keys, dispatcher) k.binds[keys] = dispatcher end,
+    bind = function(keys, dispatcher, options)
+      local handle = { enabled = true, expired = false }
+      function handle:set_enabled(on)
+        if self.expired then error("dereferenced an expired handle") end
+        self.enabled = on
+      end
+      setmetatable(handle, { __tostring = function(self) return self.expired and "HL.Keybind(expired)" or "HL.Keybind(0x1)" end })
+      k.raw[keys] = { dispatcher = dispatcher, options = options, handle = handle }
+      return handle
+    end,
+    layer_rule = function(spec) k.layer_rules[#k.layer_rules + 1] = spec end,
+    timer = function(fn, options) k.timers[#k.timers + 1] = { fn = fn, options = options } end,
     get_active_window = function() return active end,
     dispatch = function(d) k.dispatched[#k.dispatched + 1] = d end,
     exec_cmd = function(c) k.exec[#k.exec + 1] = c end,
@@ -221,6 +232,107 @@ write("omadows/no-keys", "")
 k = keys_world(); run(k)
 expect("keys: no-keys file: nothing bound or unbound", next(k.binds) == nil and #k.unbinds == 0)
 remove("omadows"); remove("hypr")
+
+-- ---------------------------------------------------------------- Alt+Tab (the switcher plugin's keys)
+local switcher_id = "io.github.bmaltais.omadows-switcher"
+local function install_switcher(enabled)
+  write("omarchy/plugins/" .. switcher_id .. "/manifest.json", "{}")
+  write("omarchy/shell.json", enabled and ('{ "plugins": [ {"id": "x"}, { "id" : "' .. switcher_id .. '" } ] }') or '{ "plugins": [ {"id": "x"} ] }')
+end
+local function chord_unbound(k, chord) for _, u in ipairs(k.unbinds) do if u == chord then return true end end return false end
+
+remove("omarchy"); remove("hypr"); remove("omadows")
+k = keys_world(); run(k)
+expect("switcher: not installed, Alt+Tab is Omarchy's", disp(k, "ALT + TAB") == nil and not chord_unbound(k, "ALT + TAB") and next(k.raw) == nil)
+install_switcher(false)
+k = keys_world(); run(k)
+expect("switcher: installed but not enabled in shell.json, Alt+Tab is Omarchy's", disp(k, "ALT + TAB") == nil and next(k.raw) == nil)
+remove("omarchy/plugins"); write("omarchy/shell.json", '{ "plugins": [ {"id": "' .. switcher_id .. '"} ] }')
+k = keys_world(); run(k)
+expect("switcher: enabled but not installed, Alt+Tab is Omarchy's", disp(k, "ALT + TAB") == nil and next(k.raw) == nil)
+
+install_switcher(true)
+k = keys_world(); run(k)
+expect("switcher: Alt+Tab and Alt+Shift+Tab replace Omarchy's", disp(k, "ALT + TAB") ~= nil and disp(k, "ALT + SHIFT + TAB") ~= nil
+  and chord_unbound(k, "ALT + TAB") and chord_unbound(k, "ALT + SHIFT + TAB"))
+for _, key in ipairs({ "Alt_L", "Alt_R" }) do
+  local release = k.raw["ALT + " .. key]
+  expect("switcher: the release of " .. key .. " is a transparent, mod-blind, non-consuming release bind", release and release.options.release == true
+    and release.options.transparent == true and release.options.ignore_mods == true and release.options.non_consuming == true)
+end
+expect("switcher: the card's layer is blurred (alpha above 0.3 only) and not animated", #k.layer_rules == 1
+  and k.layer_rules[1].match.namespace == "^omadows-switcher$" and k.layer_rules[1].blur == true and k.layer_rules[1].ignore_alpha == 0.3
+  and k.layer_rules[1].no_anim == true)
+local steering_off = true
+for _, mods in ipairs({ "ALT", "ALT + SHIFT" }) do
+  for _, key in ipairs({ "LEFT", "RIGHT", "UP", "DOWN", "ESCAPE" }) do
+    local b = k.raw[mods .. " + " .. key]
+    if not b or b.handle.enabled then steering_off = false end
+  end
+end
+expect("switcher: Escape and the arrows exist but are off until a session opens", steering_off)
+
+-- The steering keys are switched a moment (a 1 ms timer) after the key that opened or ended the session.
+local function flush() for _, t in ipairs(k.timers) do if t.options.timeout == 1 and not t.done then t.done = true; t.fn() end end end
+local function steering_on() flush(); return k.raw["ALT + ESCAPE"].handle.enabled and k.raw["ALT + SHIFT + LEFT"].handle.enabled end
+local function idle_timers() local out = {} for _, t in ipairs(k.timers) do if t.options.timeout == 15000 then out[#out + 1] = t end end return out end
+local tab, back = disp(k, "ALT + TAB"), disp(k, "ALT + SHIFT + TAB")
+local function last_sync() return k.exec[#k.exec] end
+local function parts(cmd) local t = {} for w in cmd:gmatch("%S+") do t[#t + 1] = w end return t end
+tab()
+local m = parts(last_sync())
+expect("switcher: Tab sends session 1 step to the plugin", m[1] == "omarchy-shell" and m[2] == "-q" and m[3] == switcher_id and m[4] == "sync"
+  and tonumber(m[5]) > 0 and m[6] == "1" and m[7] == "1" and m[8] == "0" and m[9] == "0")
+local session1 = tonumber(m[5])
+expect("switcher: Escape and the arrows are on while the session is", steering_on())
+expect("switcher: an idle timeout of 15 s was armed", #idle_timers() == 1 and idle_timers()[1].options.type == "oneshot")
+tab(); back(); back(); back()
+m = parts(last_sync())
+expect("switcher: each key is a message with the net steps and a counter", m[5] == tostring(session1) and m[6] == "5" and m[7] == "-1" and m[9] == "0")
+k.raw["ALT + RIGHT"].dispatcher()
+k.raw["ALT + SHIFT + DOWN"].dispatcher()
+m = parts(last_sync())
+expect("switcher: arrows add left-right and up-down steps", m[6] == "7" and m[7] == "0" and m[8] == "1" and m[9] == "0")
+local before = #k.exec
+idle_timers()[1].fn() -- the first Tab's timer: the later keys re-armed, so this one is stale
+expect("switcher: an old idle timer does nothing once a later key came", #k.exec == before and steering_on())
+idle_timers()[#idle_timers()].fn() -- the latest
+m = parts(last_sync())
+expect("switcher: the idle timeout cancels (final 2) and switches the steering keys off", m[9] == "2" and not steering_on() and #k.exec == before + 1)
+k.raw["ALT + Alt_L"].dispatcher()
+expect("switcher: releasing Alt with no session open sends nothing", #k.exec == before + 1)
+k.raw["ALT + ESCAPE"].dispatcher()
+expect("switcher: Escape with no session open sends nothing", #k.exec == before + 1)
+
+tab()
+m = parts(last_sync())
+expect("switcher: the next Alt+Tab is a new, bigger session counting from 1", tonumber(m[5]) > session1 and m[6] == "1")
+k.raw["ALT + Alt_L"].dispatcher()
+m = parts(last_sync())
+expect("switcher: releasing Alt commits (final 1) and ends the steering", m[9] == "1" and m[6] == "2" and not steering_on())
+tab()
+k.raw["ALT + ESCAPE"].dispatcher()
+m = parts(last_sync())
+expect("switcher: Escape cancels (final 2)", m[9] == "2" and not steering_on())
+tab()
+for _, bind in pairs(k.raw) do bind.handle.expired = true end -- another bind on a chord removed ours
+expect("switcher: an expired handle is never touched (Hyprland would crash)", pcall(k.raw["ALT + Alt_R"].dispatcher))
+local fresh = keys_world(); run(fresh)
+for _, bind in pairs(fresh.raw) do bind.handle.expired = true end
+expect("switcher: ... nor at start, nor when ending", pcall(disp(fresh, "ALT + TAB")) and pcall(fresh.raw["ALT + Alt_L"].dispatcher))
+
+write("hypr/bindings.lua", 'o.bind("ALT + TAB", "My own", "x")\n')
+k = keys_world(); run(k)
+expect("switcher: Alt+Tab in your own bindings.lua leaves the whole switcher out", disp(k, "ALT + TAB") == nil and disp(k, "ALT + SHIFT + TAB") == nil
+  and next(k.raw) == nil and not chord_unbound(k, "ALT + SHIFT + TAB"))
+write("hypr/bindings.lua", 'o.bind("alt+shift+tab", "My own", "x")\n')
+k = keys_world(); run(k)
+expect("switcher: so does Alt+Shift+Tab", next(k.raw) == nil and not chord_unbound(k, "ALT + TAB"))
+remove("hypr")
+write("omadows/no-keys", "")
+k = keys_world(); run(k)
+expect("switcher: the no-keys file turns it off with the other keys", next(k.raw) == nil and next(k.binds) == nil)
+remove("omadows"); remove("omarchy")
 
 -- the arrows
 local monitor = { width = 2560, height = 1440, scale = 1, x = 0, y = 0, reserved = { top = 40, left = 0, right = 0, bottom = 0 } }
