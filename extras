@@ -3,7 +3,7 @@
 #   floating    new windows float (Windows-style titlebars, drag, snap); the earlier workspace layout comes back on off
 #   appearance  a Fluent GTK theme, Win11 icons, a Fluent cursor and the Selawik font, applied while an Omadows theme is active
 #   taskbar     StartBar set up like the Windows 11 taskbar
-#   topbar      Omarchy's top bar without the network, bluetooth and audio icons that StartBar's Quick Settings shows
+#   topbar      Omarchy's top bar without the network, bluetooth, audio and tray icons that StartBar's Quick Settings and tray overflow show
 #   switcher    the Alt+Tab window switcher (plugin-switcher/, a shell plugin)
 # Usage: extras on [--refresh] NAME...|all     turn on; --refresh fetches the appearance assets again (install.sh does)
 #        extras off NAME...|all                turn off, and put the earlier values back; the themes stay
@@ -75,7 +75,7 @@ taskbar_on() { "$here/taskbar/omadows-taskbar" apply; }
 taskbar_off() { "$here/taskbar/omadows-taskbar" restore || echo "uninstall: could not put StartBar's settings back; see above." >&2; }
 
 # ---------------------------------------------------------------- topbar
-# After taskbar in `all`, which sets showQuickSettings; off works in either order (it does not look at that key).
+# After taskbar in `all`, which sets showQuickSettings and showTray; off works in either order (it does not look at that key).
 topbar_check() { :; }
 topbar_status() { "$here/taskbar/omadows-topbar" status; }
 topbar_on() { "$here/taskbar/omadows-topbar" apply; }

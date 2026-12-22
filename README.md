@@ -21,8 +21,8 @@ omadows uses no Microsoft wallpaper, font, icon, sound or logo; the name only sa
   Selawik UI font. See [Inside apps](#inside-apps).
 - **Taskbar** (opt-in, `--taskbar`): [StartBar](https://github.com/bmaltais/StartBar) set up like the Windows 11
   taskbar, and a tap of Super for its Start menu (Omadows' or StartBar's own). See [Taskbar](#taskbar).
-- **Top bar** (opt-in, `--topbar`): with StartBar's Quick Settings on the taskbar, Omarchy's top bar drops the network,
-  bluetooth and audio icons it would show twice. See [Top bar](#top-bar).
+- **Top bar** (opt-in, `--topbar`): with StartBar's Quick Settings and tray overflow on the taskbar, Omarchy's top bar
+  drops the network, bluetooth, audio and tray icons it would show twice. See [Top bar](#top-bar).
 - **Alt+Tab** (opt-in, `--switcher`): a Windows 11-style window switcher, a card with one tile per window, in place
   of Omarchy's blind focus cycling. See [Alt+Tab](#alttab).
 - **Keys**: see below.
@@ -86,7 +86,7 @@ uninstalling removes them.
 
 `./install.sh --taskbar` needs [StartBar](https://github.com/bmaltais/StartBar), enabled in Omarchy's shell, and
 `jq`. It sets these keys in StartBar's entry (`io.github.bmaltais.startbar`) of `~/.config/omarchy/shell.json`
-and no others (nine with a StartBar that has the Super tap, ten with one that also has the Quick Settings flyout; key names and types as in StartBar's `docs/SETTINGS.md`):
+and no others (nine with a StartBar that has the Super tap, eleven with one that also has the Quick Settings flyout and the tray overflow; key names and types as in StartBar's `docs/SETTINGS.md`):
 
 | Key | Value | Why |
 | --- | --- | --- |
@@ -100,6 +100,7 @@ and no others (nine with a StartBar that has the Super tap, ten with one that al
 | `opacity` | `0.85` | a hint of see-through |
 | `startOnSuperTap` | `true` | StartBar opens Start on a tap of Super itself (only where the installed StartBar has the setting, see below) |
 | `showQuickSettings` | `true` | StartBar's Status button and Quick Settings flyout (network, volume, battery; tiles, brightness, volume) at the right end of the taskbar, before the clock (only where the installed StartBar has it, see below) |
+| `showTray` | `true` | StartBar's `^` tray overflow button and flyout (the status icons of running apps) at the right end of the taskbar, before the Status button (only where the installed StartBar has it, see below) |
 
 Your pins, workspace sections, focus-follows-mouse and every other key, and every other plugin, stay as they are. It
 never creates `shell.json` or StartBar's entry: if either is missing it says so and does nothing. The file is
@@ -136,6 +137,10 @@ untouched). StartBar then shows its Status button at the right end of the taskba
 opens the Quick Settings flyout. Like every other key it is recorded and put back by `uninstall.sh` and
 `./extras off taskbar`, including when StartBar was updated or downgraded between the two runs.
 
+**Tray.** `--taskbar` also sets `showTray` to `true` only when the installed StartBar has `TrayView.qml` in its plugin
+folder (older ones are left untouched). StartBar then shows a `^` button before the Status button, as Windows does, and a
+click opens a flyout with the tray icons of running apps. Recorded and put back exactly like `showQuickSettings`.
+
 **Undo.** The first `--taskbar` records each key's earlier value, or that it was absent, in
 `~/.local/state/omadows/taskbar.json`; running it again does not record the preset as the original.
 `uninstall.sh` puts each key back, or deletes it if it was absent, but only where the current value is still the
@@ -143,29 +148,35 @@ preset's: a value you changed since is left alone and reported.
 
 ## Top bar
 
-StartBar's Quick Settings (Status button at the right end of the taskbar, see [Taskbar](#taskbar)) shows network,
-volume and battery, which Omarchy's top bar shows too. `./install.sh --topbar` (`./extras on topbar`; run after
-`--taskbar`, which is what sets `showQuickSettings`) takes these three widgets off the top bar's layout in
-`~/.config/omarchy/shell.json`, from whichever section holds them:
+StartBar's Quick Settings (Status button at the right end of the taskbar) shows network, volume and battery, and its
+`^` tray overflow shows the tray icons, which Omarchy's top bar shows too (see [Taskbar](#taskbar)).
+`./install.sh --topbar` (`./extras on topbar`; run after `--taskbar`, which is what sets the two keys) takes these
+widgets off the top bar's layout in `~/.config/omarchy/shell.json`, from whichever section holds them, each only while
+the StartBar feature that replaces it is on in StartBar's entry:
 
-- `omarchy.network`, `omarchy.bluetooth` and `omarchy.audio`.
+- `omarchy.network`, `omarchy.bluetooth` and `omarchy.audio`, while `showQuickSettings` is `true` (Quick Settings shows them);
+- `omarchy.tray`, while `showTray` is `true` (the `^` overflow shows the tray icons).
 
-It does this only while StartBar's entry has `showQuickSettings` set to `true`; with Quick Settings off, or with a
-StartBar that does not have it, it changes nothing and says so. Everything else stays where it is, in the same order:
-**`omarchy.power` (the power menu and profiles), `omarchy.tray`, `omarchy.monitor`**, the clock, and every other widget.
-They are kept because Quick Settings does not replace them (it is network, volume, battery, brightness and tiles; it has
-no power menu, tray or system monitor).
+The two are independent: with only one on, only its widgets go; with neither on, or with a StartBar that has neither, it
+changes nothing and says so. Everything else stays where it is, in the same order: **`omarchy.power` (the power menu and
+profiles), `omarchy.monitor`, the Omarchy plugin widgets (`omarchy.tailscale`, `omarchy.agents`, and your own plugins)**, the clock, and every other widget. They are kept because StartBar cannot
+host them: Quick Settings is network, volume, battery, brightness and tiles, and the `^` flyout holds tray icons only;
+neither has a power menu, system monitor or room for another plugin's widget.
 
 **Undo.** Each removed widget's section, index and whole entry (with its options) are recorded in
 `~/.local/state/omadows/topbar.json`. `uninstall.sh` and `./extras off topbar` put each back at that section and index
 (or last, when the section is now shorter), except one you have put back on the bar yourself, which stays where you put
 it (reported). Entries omadows did not remove are never touched. A second run changes nothing, and it works in either
-order with `--taskbar`: if you turn Quick Settings off later, the top bar entries stay removed (`./extras status topbar`
+order with `--taskbar`: if you turn a StartBar feature off later, its top bar entries stay removed (`./extras status topbar`
 says so) until `./extras off topbar`. A `shell.json` that is not valid JSON is refused and left as it is; the file is
 written through a temporary file that replaces it, the way Omarchy's own `omarchy bar` commands do (Omarchy has no
 `omarchy bar remove`, so this edits the file).
 
-**To keep the top bar icons**, leave out `--topbar`, or with omalook: `omalook set windows --extras floating,taskbar,appearance,switcher`
+**To keep the tray on the top bar** (and still drop the other three), set `showTray` to `false` in StartBar's entry of
+`shell.json` before `--topbar` (running `--taskbar` again sets it back to `true`). Putting `omarchy.tray` back on the bar
+by hand works only until the next `--topbar` run, which removes it again while `showTray` is `true`.
+
+**To keep all the top bar icons**, leave out `--topbar`, or with omalook: `omalook set windows --extras floating,taskbar,appearance,switcher`
 (the default list includes `topbar`); `./extras off topbar` puts them back at once, and `omalook set stock` does too.
 
 ## Alt+Tab
@@ -322,7 +333,7 @@ the theme), but never switched on or off by omadows. `lua/omadows_keys.lua` hold
   workspace (Omarchy can float a whole workspace: see its layout toggle, now on Super+Shift+L).
 - Microsoft Edge and Chrome need "Use system title bar and borders" in their settings to get a titlebar.
 - The font fallback chain relies on the titlebar plugin handing the name to Pango, which reads a comma list.
-- Not done: Qt widget styling, libadwaita theming (above), a tray (Quick Settings is StartBar's), File Explorer or Settings clones. See StartBar for the taskbar and Start menu.
+- Not done: Qt widget styling, libadwaita theming (above), a tray of its own (the `^` overflow and Quick Settings are StartBar's), File Explorer or Settings clones. See StartBar for the taskbar and Start menu.
 
 ## Testing
 

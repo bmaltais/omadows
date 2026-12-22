@@ -10,6 +10,8 @@
 # and omadows' own tap must keep working there. Restore puts it back like the others.
 # Likewise showQuickSettings=true (StartBar's Status button and Quick Settings flyout at the right end of the bar), only
 # where the installed StartBar has QuickSettingsView.qml; older ones are left untouched.
+# And showTray=true (the ^ tray overflow button and flyout before the Status button), only where the installed StartBar has
+# TrayView.qml; recorded and put back the same way.
 # Needs jq. Key names and types are the ones in StartBar's docs/SETTINGS.md and DockConfig.js.
 set -eu
 
@@ -34,9 +36,10 @@ plugin_dir=$HOME/.config/omarchy/plugins/$id
 # (without jq, usable below stops the run before either is used)
 full_preset=$base_preset preset=$base_preset
 if command -v jq >/dev/null; then
-  full_preset=$(jq -c '. + {startOnSuperTap: true, showQuickSettings: true}' <<<"$base_preset")
+  full_preset=$(jq -c '. + {startOnSuperTap: true, showQuickSettings: true, showTray: true}' <<<"$base_preset")
   [[ -f $plugin_dir/SuperTap.lua ]] && preset=$(jq -c '. + {startOnSuperTap: true}' <<<"$preset")
   [[ -f $plugin_dir/QuickSettingsView.qml ]] && preset=$(jq -c '. + {showQuickSettings: true}' <<<"$preset")
+  [[ -f $plugin_dir/TrayView.qml ]] && preset=$(jq -c '. + {showTray: true}' <<<"$preset")
 fi
 
 say() { echo "taskbar: $*"; }

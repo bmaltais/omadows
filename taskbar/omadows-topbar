@@ -1,15 +1,19 @@
 #!/bin/bash
-# Omarchy's top bar without the icons StartBar's Quick Settings already shows (install.sh --topbar), and put back.
-#   omadows-topbar apply     take omarchy.network, omarchy.bluetooth and omarchy.audio off the bar layout of
-#                            ~/.config/omarchy/shell.json, but only while StartBar's entry has showQuickSettings=true;
-#                            record each one's section, index and whole entry in ~/.local/state/omadows/topbar.json
+# Omarchy's top bar without the icons StartBar already shows (install.sh --topbar), and put back.
+#   omadows-topbar apply     take widgets off the bar layout of ~/.config/omarchy/shell.json, each only while the StartBar
+#                            feature that replaces it is on in StartBar's entry: omarchy.network, omarchy.bluetooth and
+#                            omarchy.audio while showQuickSettings=true (Quick Settings), omarchy.tray while showTray=true
+#                            (the ^ tray overflow); either feature alone removes only its own widgets. Each one's section,
+#                            index and whole entry is recorded in ~/.local/state/omadows/topbar.json
 #   omadows-topbar restore   put each recorded entry back at its section and index (clamped to the section's length),
 #                            except one the owner has since put back on the bar themselves
-#   omadows-topbar status    prints "ours" while a record exists; says on stderr if Quick Settings has been turned off since
-# Nothing else of the file changes (no key is sorted, no other entry moves), and omarchy.power, omarchy.tray, omarchy.monitor
-# stay. The record is written before the file, and every write goes to a temporary file that then replaces shell.json (or
-# what it links to), as Omarchy's own omarchy-shell-config does. Restore does not look at showQuickSettings, so it works in
-# whichever order this and omadows-taskbar are turned off. shell.json that is not JSON is refused (exit 1) and left alone.
+#   omadows-topbar status    prints "ours" while a record exists; says on stderr if a feature has been turned off since
+# Nothing else of the file changes (no key is sorted, no other entry moves), and omarchy.power, omarchy.monitor and the
+# other plugin widgets stay (StartBar cannot host them). The record is written before the file, and every write goes to a temporary file that then replaces shell.json (or
+# what it links to), as Omarchy's own omarchy-shell-config does. Restore does not look at the StartBar keys, so it works in
+# whichever order this and omadows-taskbar are turned off, and with any subset of the widgets recorded. A later apply (a
+# feature turned on since) adds a batch to the record; restore puts the newest batch back first, because its indexes were
+# taken after the earlier batch had gone. shell.json that is not JSON is refused (exit 1) and left alone.
 # Needs jq.
 # shellcheck disable=SC2016  # the jq programs below use jq variables, not shell ones
 set -eu
@@ -18,7 +22,8 @@ startbar=io.github.bmaltais.startbar
 config=$HOME/.config/omarchy/shell.json
 state=${XDG_STATE_HOME:-$HOME/.local/state}/omadows
 record=$state/topbar.json
-widgets='["omarchy.network","omarchy.bluetooth","omarchy.audio"]'
+qs_widgets='["omarchy.network","omarchy.bluetooth","omarchy.audio"]'
+tray_widgets='["omarchy.tray"]'
 
 say() { echo "topbar: $*"; }
 
@@ -35,8 +40,9 @@ usable() {
 # jq text: the id of a layout entry (a widget is an object with an id, or a bare id).
 eid='def eid: if type == "object" then (.id // "" | tostring) else tostring end;'
 
-quick_settings_on() {
-  jq -e --arg id "$startbar" '[.plugins[]? | select(type == "object" and .id == $id)] | first | .showQuickSettings == true' "$config" >/dev/null 2>&1
+# 0 when StartBar's entry has the key $1 set to true.
+feature_on() {
+  jq -e --arg id "$startbar" --arg k "$1" '[.plugins[]? | select(type == "object" and .id == $id)] | first | .[$k] == true' "$config" >/dev/null 2>&1
 }
 
 # Replaces shell.json (or what it links to) with the output of `jq ARGS... shell.json`, keeping its mode.
@@ -56,11 +62,13 @@ rewrite() {
 
 apply() {
   usable || exit 0
-  if ! quick_settings_on; then
-    say "StartBar's showQuickSettings is not on, so there are no duplicate icons; leaving the top bar alone."
+  local widgets='[]' found
+  feature_on showQuickSettings && widgets=$(jq -c --argjson w "$qs_widgets" '. + $w' <<<"$widgets")
+  feature_on showTray && widgets=$(jq -c --argjson w "$tray_widgets" '. + $w' <<<"$widgets")
+  if [[ $widgets == '[]' ]]; then
+    say "StartBar's showQuickSettings and showTray are not on, so there are no duplicate icons; leaving the top bar alone."
     exit 0
   fi
-  local found
   found=$(jq -c --argjson ids "$widgets" "$eid"'
     [.bar.layout | to_entries[] | select(.value | type == "array") | .key as $s
       | .value | to_entries[] | select(.value | eid as $x | $ids | index($x))
@@ -72,11 +80,11 @@ apply() {
   # Recorded first: a run that stops half way never loses an entry. A second record adds to the first.
   mkdir -p "$state"
   [[ -f $record ]] || echo '{"removed":[]}' >"$record"
-  jq --argjson f "$found" '.removed += $f' "$record" >"$record.tmp"
+  jq --argjson f "$found" '(([.removed[].batch // 0] | max // 0) + 1) as $b | .removed += ($f | map(. + {batch: $b}))' "$record" >"$record.tmp"
   mv "$record.tmp" "$record"
   rewrite --argjson ids "$widgets" "$eid"'
     .bar.layout |= map_values(if type == "array" then map(select(eid as $x | $ids | index($x) | not)) else . end)'
-  say "removed from the top bar (Quick Settings shows them): $(jq -r 'map(.id) | join(", ")' <<<"$found")"
+  say "removed from the top bar (StartBar shows them): $(jq -r 'map(.id) | join(", ")' <<<"$found")"
 }
 
 restore() {
@@ -100,10 +108,11 @@ restore() {
   back=$(jq -r --slurpfile s "$record" "$eid"'
     [.bar.layout[]? | select(type == "array") | .[] | eid] as $present
     | [$s[0].removed[] | select(.id as $x | $present | index($x) | not) | .id] | join(", ")' "$config")
-  # Ascending by index within a section, so each entry lands where it was; an index past the end goes last.
+  # Newest batch first (its indexes were taken after the older ones had gone), then ascending by index within a section,
+  # so each entry lands where it was; an index past the end goes last.
   rewrite --slurpfile s "$record" "$eid"'
     [.bar.layout[]? | select(type == "array") | .[] | eid] as $present
-    | reduce ($s[0].removed | sort_by([.section, .index])[]) as $r (.;
+    | reduce ($s[0].removed | sort_by([-(.batch // 0), .section, .index])[]) as $r (.;
         if ($present | index($r.id)) then .
         else .bar.layout[$r.section] = ((.bar.layout[$r.section] // []) as $a
           | ([$r.index, ($a | length)] | min) as $i | $a[0:$i] + [$r.entry] + $a[$i:])
@@ -115,8 +124,8 @@ restore() {
 status() {
   [[ -f $record ]] || return 0
   echo ours
-  if [[ -f $config ]] && jq -e . "$config" >/dev/null 2>&1 && ! quick_settings_on; then
-    say "StartBar's showQuickSettings is off now, but $(jq -r '.removed | map(.id) | unique | join(", ")' "$record") are still removed from the top bar; ./extras off topbar puts them back." >&2
+  if [[ -f $config ]] && jq -e . "$config" >/dev/null 2>&1 && ! { feature_on showQuickSettings || feature_on showTray; }; then
+    say "StartBar's showQuickSettings and showTray are off now, but $(jq -r '.removed | map(.id) | unique | join(", ")' "$record") are still removed from the top bar; ./extras off topbar puts them back." >&2
   fi
 }
 

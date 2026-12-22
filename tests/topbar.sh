@@ -28,6 +28,13 @@ fixture() {
     |= (if $v == "unset" then del(.showQuickSettings) else .showQuickSettings = ($v == "true") end)' <<<"$base"
 }
 
+# The fixture with showQuickSettings $1 and showTray $2 (each true, false or "unset").
+fixture2() {
+  jq --arg q "$1" --arg t "$2" '(.plugins[] | select(.id == "io.github.bmaltais.startbar"))
+    |= ((if $q == "unset" then del(.showQuickSettings) else .showQuickSettings = ($q == "true") end)
+      | (if $t == "unset" then del(.showTray) else .showTray = ($t == "true") end))' <<<"$base"
+}
+
 base='{
   "bar": {"background": "glassy", "layout": {
     "left": [{"id": "omarchy.menu"}, {"id": "omarchy.workspaces"}],
@@ -85,7 +92,7 @@ for q in false unset; do
   run "$root/install.sh" --topbar >"$scratch/out" 2>&1 || fail "quick $q: --topbar failed"
   cmp -s "$cfg" "$scratch/original" || fail "quick $q: shell.json changed"
   [[ ! -e $state/topbar.json ]] || fail "quick $q: recorded something"
-  grep -q 'showQuickSettings is not on' "$scratch/out" || fail "quick $q: no message"
+  grep -q 'showQuickSettings and showTray are not on' "$scratch/out" || fail "quick $q: no message"
   [[ $(run "$root/extras" status topbar) == "topbar off" ]] || fail "quick $q: status says on"
 done
 new_home noentry "$(jq 'del(.plugins[0])' <<<"$base")"
@@ -161,6 +168,101 @@ cmp -s "$cfg" "$scratch/before" || fail "qs off since: on again changed shell.js
 run "$root/extras" off topbar >/dev/null 2>&1 || fail "qs off since: off failed"
 [[ $(ids right) == '["omarchy.tray","omarchy.tailscale","omarchy.agents","omarchy.bluetooth","omarchy.network","omarchy.mv7plus","omarchy.audio","omarchy.monitor","omarchy.power"]' ]] || fail "qs off since: right is $(ids right)"
 [[ $(jq -c '.plugins[0].showQuickSettings' "$cfg") == false ]] || fail "qs off since: touched showQuickSettings"
+
+# ---- the tray: showTray removes omarchy.tray, Quick Settings the other three, each independent of the other
+all_right='["omarchy.tray","omarchy.tailscale","omarchy.agents","omarchy.bluetooth","omarchy.network","omarchy.mv7plus","omarchy.audio","omarchy.monitor","omarchy.power"]'
+qs_gone='["omarchy.tray","omarchy.tailscale","omarchy.agents","omarchy.mv7plus","omarchy.monitor","omarchy.power"]'
+tray_gone='["omarchy.tailscale","omarchy.agents","omarchy.bluetooth","omarchy.network","omarchy.mv7plus","omarchy.audio","omarchy.monitor","omarchy.power"]'
+both_gone='["omarchy.tailscale","omarchy.agents","omarchy.mv7plus","omarchy.monitor","omarchy.power"]'
+for combo in "true true $both_gone" "true false $qs_gone" "false true $tray_gone" "true unset $qs_gone" "unset true $tray_gone"; do
+  read -r q t want <<<"$combo"
+  new_home "c$q$t" "$(fixture2 "$q" "$t")"
+  cp "$cfg" "$scratch/original"
+  run "$root/install.sh" --topbar >"$scratch/out" 2>&1 || fail "qs=$q tray=$t: --topbar failed"
+  [[ $(ids right) == "$want" ]] || fail "qs=$q tray=$t: right is $(ids right)"
+  diff <(jq -S 'del(.bar.layout.right)' "$scratch/original") <(jq -S 'del(.bar.layout.right)' "$cfg") >/dev/null || fail "qs=$q tray=$t: changed something besides bar.layout.right"
+  cp "$cfg" "$scratch/once"
+  run "$root/extras" on topbar >/dev/null 2>&1 || fail "qs=$q tray=$t: on again failed"
+  cmp -s "$cfg" "$scratch/once" || fail "qs=$q tray=$t: second run changed shell.json"
+  run "$root/extras" off topbar >/dev/null 2>&1 || fail "qs=$q tray=$t: off failed"
+  cmp -s "$cfg" "$scratch/original" || { fail "qs=$q tray=$t: off: shell.json is not as it was"; diff "$scratch/original" "$cfg"; }
+  [[ ! -e $state/topbar.json ]] || fail "qs=$q tray=$t: off left its record"
+done
+new_home tnone "$(fixture2 false false)"
+cp "$cfg" "$scratch/original"
+run "$root/install.sh" --topbar >"$scratch/out" 2>&1 || fail "neither: --topbar failed"
+cmp -s "$cfg" "$scratch/original" || fail "neither: shell.json changed"
+[[ ! -e $state/topbar.json ]] || fail "neither: recorded something"
+grep -q 'showQuickSettings and showTray are not on' "$scratch/out" || fail "neither: no message"
+# the tray's whole entry (with options) and place are recorded
+new_home tent "$(fixture2 false true | jq '.bar.layout.right[0] = {"id": "omarchy.tray", "iconSize": 14}')"
+run "$root/extras" on topbar >/dev/null 2>&1
+[[ $(jq -c '[.removed[] | [.id, .section, .index, .entry]]' "$state/topbar.json") == '[["omarchy.tray","right",0,{"id":"omarchy.tray","iconSize":14}]]' ]] || fail "tray: record is $(jq -c .removed "$state/topbar.json")"
+run "$root/extras" off topbar >/dev/null 2>&1
+[[ $(jq -c '.bar.layout.right[0]' "$cfg") == '{"id":"omarchy.tray","iconSize":14}' ]] || fail "tray: entry not put back whole"
+# the tray gone from the bar already: nothing to do, nothing recorded
+new_home tgone "$(fixture2 false true | jq 'del(.bar.layout.right[0])')"
+cp "$cfg" "$scratch/original"
+run "$root/extras" on topbar >"$scratch/out" 2>&1 || fail "tray already gone: failed"
+cmp -s "$cfg" "$scratch/original" || fail "tray already gone: shell.json changed"
+[[ ! -e $state/topbar.json ]] || fail "tray already gone: recorded something"
+grep -q 'nothing to do' "$scratch/out" || fail "tray already gone: no message"
+# the owner re-added the tray on another section: it stays there, the Quick Settings three come back
+new_home tre "$(fixture2 true true)"
+run "$root/extras" on topbar >/dev/null 2>&1
+jq '.bar.layout.left += [{"id": "omarchy.tray", "mine": true}]' "$cfg" >"$cfg.new" && mv "$cfg.new" "$cfg"
+run "$root/extras" off topbar >"$scratch/out" 2>&1 || fail "tray re-added: off failed"
+[[ $(ids left) == '["omarchy.menu","omarchy.workspaces","omarchy.tray"]' ]] || fail "tray re-added: left is $(ids left)"
+[[ $(ids right) == '["omarchy.tailscale","omarchy.agents","omarchy.mv7plus","omarchy.bluetooth","omarchy.network","omarchy.monitor","omarchy.audio","omarchy.power"]' ]] || fail "tray re-added: right is $(ids right)"
+grep -q 'left omarchy.tray alone' "$scratch/out" || fail "tray re-added: not reported"
+# one feature turned on after the other: two batches, put back in the reverse order, each at its place
+for order in "showQuickSettings showTray" "showTray showQuickSettings"; do
+  read -r first second <<<"$order"
+  new_home "seq${first:4:3}" "$(fixture2 false false)"
+  cp "$cfg" "$scratch/original"
+  for k in "$first" "$second"; do
+    jq --arg k "$k" '(.plugins[] | select(.id == "io.github.bmaltais.startbar"))[$k] = true' "$cfg" >"$cfg.new" && mv "$cfg.new" "$cfg"
+    run "$root/extras" on topbar >/dev/null 2>&1 || fail "sequence $first,$second: on failed"
+  done
+  [[ $(ids right) == "$both_gone" ]] || fail "sequence $first,$second: right is $(ids right)"
+  run "$root/extras" off topbar >/dev/null 2>&1 || fail "sequence $first,$second: off failed"
+  jq '(.plugins[] | select(.id == "io.github.bmaltais.startbar")) |= (.showQuickSettings = false | .showTray = false)' "$cfg" >"$cfg.new" && mv "$cfg.new" "$cfg"
+  cmp -s "$cfg" "$scratch/original" || { fail "sequence $first,$second: not as it was"; diff "$scratch/original" "$cfg"; }
+done
+# one feature turned off since: the entries stay removed until off; with both off, status says so; off restores any subset
+new_home toff "$(fixture2 true true)"
+cp "$cfg" "$scratch/original"
+run "$root/extras" on topbar >/dev/null 2>&1
+jq '(.plugins[] | select(.id == "io.github.bmaltais.startbar")).showTray = false' "$cfg" >"$cfg.new" && mv "$cfg.new" "$cfg"
+run "$root/extras" status topbar 2>"$scratch/err" >/dev/null
+[[ ! -s $scratch/err ]] || fail "tray off since (Quick Settings still on): status complained: $(cat "$scratch/err")"
+jq '(.plugins[] | select(.id == "io.github.bmaltais.startbar")).showQuickSettings = false' "$cfg" >"$cfg.new" && mv "$cfg.new" "$cfg"
+run "$root/extras" status topbar 2>"$scratch/err" >/dev/null
+grep -q 'still removed' "$scratch/err" || fail "both off since: status does not say the entries are still removed"
+run "$root/extras" off topbar >/dev/null 2>&1 || fail "both off since: off failed"
+[[ $(ids right) == "$all_right" ]] || fail "both off since: right is $(ids right)"
+# a record written before batches existed (no batch key) still restores
+new_home oldrec "$(fixture2 true false)"
+run "$root/extras" on topbar >/dev/null 2>&1
+jq '.removed |= map(del(.batch))' "$state/topbar.json" >"$scratch/rec" && cp "$scratch/rec" "$state/topbar.json"
+run "$root/extras" off topbar >/dev/null 2>&1 || fail "record without batch: off failed"
+[[ $(ids right) == "$all_right" ]] || fail "record without batch: right is $(ids right)"
+# with the taskbar extra: a StartBar that has both views gets both keys; off in either order brings everything back
+for first in taskbar topbar; do
+  new_home "tord$first" "$(fixture2 unset unset)"
+  mkdir -p "$home/.config/omarchy/plugins/$id"; : >"$home/.config/omarchy/plugins/$id/QuickSettingsView.qml"; : >"$home/.config/omarchy/plugins/$id/TrayView.qml"
+  cp "$cfg" "$scratch/original"
+  run "$root/install.sh" --taskbar --topbar >"$scratch/out" 2>&1 || fail "tray order $first: install failed"
+  [[ $(ids right) == "$both_gone" ]] || fail "tray order $first: right is $(ids right)"
+  if [[ $first == taskbar ]]; then run "$root/extras" off taskbar topbar >/dev/null 2>&1; else run "$root/extras" off topbar taskbar >/dev/null 2>&1; fi
+  diff <(jq -S . "$scratch/original") <(jq -S . "$cfg") >/dev/null || { fail "tray order $first: shell.json is not as it was"; diff <(jq -S . "$scratch/original") <(jq -S . "$cfg"); }
+  [[ ! -e $state/topbar.json && ! -e $state/taskbar.json ]] || fail "tray order $first: left a record"
+done
+# a StartBar with Quick Settings but no tray view: the tray stays on the top bar
+new_home tnotray "$(fixture2 unset unset)"
+mkdir -p "$home/.config/omarchy/plugins/$id"; : >"$home/.config/omarchy/plugins/$id/QuickSettingsView.qml"
+run "$root/install.sh" --taskbar --topbar >/dev/null 2>&1 || fail "no TrayView: install failed"
+[[ $(ids right) == "$qs_gone" ]] || fail "no TrayView: right is $(ids right)"
 
 # ---- order with the taskbar extra, off in either order (a StartBar with Quick Settings)
 for first in taskbar topbar; do

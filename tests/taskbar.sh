@@ -80,6 +80,7 @@ for k in pins recentApps workspaceSections workspacePins showWorkspaceBadge prev
 done
 entry_has startOnSuperTap && fail "--taskbar: set startOnSuperTap for a StartBar without SuperTap.lua (2.0.2)"
 entry_has showQuickSettings && fail "--taskbar: set showQuickSettings for a StartBar without QuickSettingsView.qml"
+entry_has showTray && fail "--taskbar: set showTray for a StartBar without TrayView.qml"
 [[ $(stat -c %a "$cfg") == 600 ]] || fail "--taskbar: changed the file's mode"
 [[ -z $(find "$home/.config/omarchy" -maxdepth 1 -name 'shell.json.*') ]] || fail "--taskbar: left a temporary file"
 [[ $(jq -c '.alignment' "$state/taskbar.json") == '{"present":true,"value":"left"}' ]] || fail "--taskbar: earlier alignment not recorded"
@@ -270,6 +271,86 @@ run "$root/install.sh" --taskbar >/dev/null 2>&1
 rm -f "$home/.config/omarchy/plugins/$id/QuickSettingsView.qml"
 run "$root/uninstall.sh" >/dev/null 2>&1 || fail "quick downgrade: uninstall failed"
 cmp -s "$cfg" "$scratch/original" || fail "quick downgrade: shell.json is not as it was"
+
+# ---- a StartBar with TrayView.qml also gets showTray=true (the ^ overflow); recorded and put back like the rest
+with_tray() { mkdir -p "$home/.config/omarchy/plugins/$id"; : >"$home/.config/omarchy/plugins/$id/TrayView.qml"; }
+new_home t "$fixture"
+with_tray
+cp "$cfg" "$scratch/original"
+run "$root/install.sh" --taskbar >"$scratch/out" 2>&1 || fail "tray: --taskbar failed"
+[[ $(entry_get showTray) == true ]] || fail "tray: showTray not true"
+entry_has showQuickSettings && fail "tray: set showQuickSettings for a StartBar without QuickSettingsView.qml"
+entry_has startOnSuperTap && fail "tray: set startOnSuperTap for a StartBar without SuperTap.lua"
+[[ $(entry_get opacity) == 0.85 ]] || fail "tray: the other preset keys are not set"
+[[ $(jq -c '.showTray' "$state/taskbar.json") == '{"present":false}' ]] || fail "tray: an absent showTray not recorded as absent"
+grep -q 'showTray=true' "$scratch/out" || fail "tray: the message does not name showTray"
+cp "$state/taskbar.json" "$scratch/record"; cp "$cfg" "$scratch/once"
+run "$root/install.sh" --taskbar >/dev/null 2>&1 || fail "tray: --taskbar again failed"
+cmp -s "$state/taskbar.json" "$scratch/record" || fail "tray twice: recorded the preset as the original"
+cmp -s "$cfg" "$scratch/once" || fail "tray twice: shell.json differs"
+run "$root/extras" off taskbar >/dev/null 2>&1 || fail "tray: extras off taskbar failed"
+cmp -s "$cfg" "$scratch/original" || { fail "tray: extras off: shell.json is not as it was"; diff "$scratch/original" "$cfg"; }
+[[ ! -e $state/taskbar.json ]] || fail "tray: extras off: left its record"
+
+# all three features: all three keys, and they come back
+new_home tall "$fixture"
+with_quick; with_supertap; with_tray
+cp "$cfg" "$scratch/original"
+run "$root/install.sh" --taskbar >/dev/null 2>&1 || fail "tray all: --taskbar failed"
+[[ $(entry_get showTray) == true && $(entry_get showQuickSettings) == true && $(entry_get startOnSuperTap) == true ]] || fail "tray all: not all three set"
+run "$root/uninstall.sh" >/dev/null 2>&1 || fail "tray all: uninstall failed"
+cmp -s "$cfg" "$scratch/original" || fail "tray all: shell.json is not as it was"
+
+# an earlier value comes back: false stays false, true stays true
+for before in false true; do
+  new_home "tf$before" "$(jq --arg id "$id" --argjson v "$before" '(.plugins[] | select(.id == $id)) += {showTray: $v}' <<<"$fixture")"
+  with_tray
+  cp "$cfg" "$scratch/original"
+  run "$root/install.sh" --taskbar >/dev/null 2>&1 || fail "tray $before: --taskbar failed"
+  [[ $(entry_get showTray) == true ]] || fail "tray $before: not set to true"
+  run "$root/uninstall.sh" >/dev/null 2>&1 || fail "tray $before: uninstall failed"
+  [[ $(entry_get showTray) == "$before" ]] || fail "tray $before: not put back"
+  cmp -s "$cfg" "$scratch/original" || fail "tray $before: shell.json is not as it was"
+done
+
+# an older StartBar leaves the owner's showTray alone
+new_home told "$(jq --arg id "$id" '(.plugins[] | select(.id == $id)) += {showTray: true}' <<<"$fixture")"
+cp "$cfg" "$scratch/original"
+run "$root/install.sh" --taskbar >/dev/null 2>&1 || fail "tray old: --taskbar failed"
+[[ $(entry_get showTray) == true ]] || fail "tray old: changed showTray"
+[[ $(jq -c 'has("showTray")' "$state/taskbar.json") == false ]] || fail "tray old: recorded showTray"
+run "$root/uninstall.sh" >/dev/null 2>&1 || fail "tray old: uninstall failed"
+[[ $(entry_get showTray) == true ]] || fail "tray old: uninstall changed showTray"
+
+# the owner turned it off since: left alone and reported
+new_home tg "$fixture"
+with_tray
+run "$root/install.sh" --taskbar >/dev/null 2>&1
+jq --arg id "$id" '(.plugins[] | select(.id == $id)) |= (.showTray = false)' "$cfg" >"$cfg.new" && mv "$cfg.new" "$cfg"
+run "$root/uninstall.sh" >"$scratch/out" 2>&1 || fail "tray changed since: uninstall failed"
+[[ $(entry_get showTray) == false ]] || fail "tray changed since: overwrote the owner's value"
+grep -q 'left showTray alone' "$scratch/out" || fail "tray changed since: not reported"
+
+# StartBar updated between two runs: recorded when first set, and still comes back
+new_home th "$fixture"
+cp "$cfg" "$scratch/original"
+run "$root/install.sh" --taskbar >/dev/null 2>&1
+entry_has showTray && fail "tray update: set before StartBar had it"
+with_tray
+run "$root/install.sh" --taskbar >/dev/null 2>&1 || fail "tray update: second --taskbar failed"
+[[ $(entry_get showTray) == true ]] || fail "tray update: not set after the update"
+[[ $(jq -c '.alignment' "$state/taskbar.json") == '{"present":true,"value":"left"}' ]] || fail "tray update: lost the first record"
+run "$root/uninstall.sh" >/dev/null 2>&1 || fail "tray update: uninstall failed"
+cmp -s "$cfg" "$scratch/original" || { fail "tray update: shell.json is not as it was"; diff "$scratch/original" "$cfg"; }
+
+# StartBar downgraded after the preset: the recorded key still comes back
+new_home ti "$fixture"
+with_tray
+cp "$cfg" "$scratch/original"
+run "$root/install.sh" --taskbar >/dev/null 2>&1
+rm -f "$home/.config/omarchy/plugins/$id/TrayView.qml"
+run "$root/uninstall.sh" >/dev/null 2>&1 || fail "tray downgrade: uninstall failed"
+cmp -s "$cfg" "$scratch/original" || fail "tray downgrade: shell.json is not as it was"
 
 ((failed == 0)) && echo "taskbar tests: ok"
 exit "$failed"
