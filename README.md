@@ -237,8 +237,8 @@ Windows sounds**, and nothing from Microsoft is used. To use your own, put `noti
 `pw-play`, else `paplay`, `mpv` or `ffplay`. `./extras off sounds` and `uninstall.sh` stop and remove the service and the
 installed copy.
 
-To try it, after `./extras on sounds`: `omarchy-notification-send "Test" "A test notification"` shows a card and plays the
-sound; `~/.local/share/omadows/sounds/omadows-sounds play notification` plays only the sound.
+To try it, after `./extras on sounds`: `omarchy-notification-send --app-name test "Test" "A test notification"` shows a card and
+plays the sound (without `--app-name` the sender is `omarchy-action`, which is silent on purpose); `~/.local/share/omadows/sounds/omadows-sounds play notification` plays only the sound.
 
 ## Alt+Tab
 

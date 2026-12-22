@@ -48,6 +48,6 @@ A bus monitor needs no privilege for one's own session bus. It is tested on a pr
 Files: `~/.config/omadows/sounds/EVENT.*` (yours) before `~/.local/share/omadows/sounds/EVENT.ogg` (shipped). Events:
 `notification`, `critical` (urgency critical; falls back to `notification`). Licences: `CREDITS.md`.
 
-Limits: Omarchy silences cards under a fullscreen window; the listener cannot see that and still plays. A reminder that Omarchy
-sends as `omarchy-action` (its own confirmations) is silent on purpose. No sound for volume, screenshots, or the lock screen:
+Limits: Omarchy silences cards under a fullscreen window; the listener cannot see that and still plays. Anything Omarchy
+sends as `omarchy-action` is silent on purpose: its own confirmations, and also timed reminders, battery-low and crash notices. No sound for volume, screenshots, or the lock screen:
 Omarchy has no hook for them.
