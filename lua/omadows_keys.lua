@@ -14,11 +14,13 @@
 --   Ctrl+Shift+Esc      Task manager (btop)        (new)
 --   Alt+F4              Close window               (new)
 --   Alt+Tab             Window switcher            (replaces cycling focus; needs the omadows-switcher plugin)
+--   Super+Tab           Task View                  (replaces next workspace; needs the omaview plugin, extras on taskview)
 --   Super+arrows        Snap and maximize a floating window; a tiled window moves focus as before
 --
 -- The displaced actions get a key of their own: cycling the workspace layout moves to Super+Shift+L
 -- (Super+Alt+L still goes back), input language to Super+Alt+I (Super+Shift+I still goes back),
--- agent dialogue to Super+Alt+D. A key that your own ~/.config/hypr/bindings.lua binds is left to you (a commented-out line does not count).
+-- agent dialogue to Super+Alt+D, and next / previous workspace (Super+Tab, while the Task View has it) to Super+Ctrl+Right / Left
+-- (Super+Shift+Tab still goes back as before). A key that your own ~/.config/hypr/bindings.lua binds is left to you (a commented-out line does not count).
 
 local M = {}
 
@@ -157,14 +159,15 @@ local function take(keys, description, dispatcher, moved, options)
   hl.unbind(keys)
   o.bind(keys, description, dispatcher, options)
   for _, move in ipairs(moved or {}) do
-    o.bind(move[1], move[2], move[3])
+    if not named(move[1]) then o.bind(move[1], move[2], move[3]) end
   end
 end
 
--- The Alt+Tab switcher is a plugin: the key is taken only where it is installed and enabled (an entry in shell.json).
-local function switcher_enabled(config, switcher)
-  if not file_exists(config .. "/omarchy/plugins/" .. switcher.ID .. "/manifest.json") then return false end
-  return squash(read(config .. "/omarchy/shell.json")):find(squash('"id":"' .. switcher.ID .. '"'), 1, true) ~= nil
+-- The Alt+Tab switcher and the Win+Tab Task View are plugins: their keys are taken only where the plugin is installed and
+-- enabled (an entry in shell.json).
+local function plugin_enabled(config, id)
+  if not file_exists(config .. "/omarchy/plugins/" .. id .. "/manifest.json") then return false end
+  return squash(read(config .. "/omarchy/shell.json")):find(squash('"id":"' .. id .. '"'), 1, true) ~= nil
 end
 
 -- A small JSON reader for shell.json (Lua has none here): objects, arrays, strings, numbers, true/false/null.
@@ -250,6 +253,7 @@ end
 -- key and listens to nothing, or Start would toggle twice. Anything unclear (no file, not JSON, no entry, any value
 -- but true) or a StartBar without SuperTap.lua (2.0.2 and older ignore the setting) keeps Omadows' own tap.
 local STARTBAR_ID = "io.github.bmaltais.startbar"
+local TASKVIEW_ID = "io.github.bmaltais.omaview" -- omaview, its own repo; installed by `extras on taskview`
 
 local function startbar_taps_super(config)
   if not file_exists(config .. "/omarchy/plugins/" .. STARTBAR_ID .. "/SuperTap.lua") then return false end
@@ -410,8 +414,18 @@ function M.apply()
 
   -- Alt+Tab and Alt+Shift+Tab go together: if your own bindings.lua names either, the switcher is left out.
   local switcher = require(PREFIX .. "omadows_switcher")
-  if switcher_enabled(config, switcher) and not named("ALT + TAB") and not named("ALT + SHIFT + TAB") then
+  if plugin_enabled(config, switcher.ID) and not named("ALT + TAB") and not named("ALT + SHIFT + TAB") then
     switcher.apply(take)
+  end
+
+  -- Win+Tab is a toggle (an overlay plugin, Omarchy's `{ panel = id }` dispatcher). Omarchy's next / previous workspace on that
+  -- key go to Windows' switch-desktop keys, Super+Ctrl+Right / Left. Only while the plugin is installed and enabled, and the
+  -- user's bindings.lua does not name Super+Tab; with the plugin gone the themes leave Super+Tab to Omarchy again.
+  if plugin_enabled(config, TASKVIEW_ID) then
+    take("SUPER + TAB", "Task View", { panel = TASKVIEW_ID }, {
+      { "SUPER + CTRL + RIGHT", "Next workspace", hl.dsp.focus({ workspace = "m+1" }) },
+      { "SUPER + CTRL + LEFT", "Previous workspace", hl.dsp.focus({ workspace = "m-1" }) },
+    })
   end
 
   take("SUPER + LEFT", "Snap left", arrow("l"))

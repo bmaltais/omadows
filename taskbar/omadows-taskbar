@@ -1,7 +1,8 @@
 #!/bin/bash
 # StartBar set up like the Windows 11 taskbar (install.sh --taskbar), and put back (uninstall.sh).
 #   omadows-taskbar apply     set the preset keys in StartBar's entry of shell.json; record the earlier values once
-#   omadows-taskbar restore   put each recorded value back, where the key still has the preset's value
+#   omadows-taskbar restore [KEY...]   put each recorded value back, where the key still has the preset's value; with
+#                             key names, only those (extras off taskview puts back showTaskView and taskViewCommand alone)
 # It edits only these keys of the entry whose id is io.github.bmaltais.startbar, in the plugins list of
 # ~/.config/omarchy/shell.json, and nothing else in the file. It never creates the file or the entry: with
 # either missing it says so and does nothing. Every write goes to a temporary file that then replaces shell.json.
@@ -12,6 +13,9 @@
 # where the installed StartBar has QuickSettingsView.qml; older ones are left untouched.
 # And showTray=true (the ^ tray overflow button and flyout before the Status button), only where the installed StartBar has
 # TrayView.qml; recorded and put back the same way.
+# And showTaskView=true with taskViewCommand (StartBar's Task View button, which runs it), only where the installed StartBar has
+# TaskViewButton.qml AND the omaview plugin (extras on taskview) is installed and enabled in shell.json: no button that does
+# nothing. Recorded and put back the same way.
 # Needs jq. Key names and types are the ones in StartBar's docs/SETTINGS.md and DockConfig.js.
 set -eu
 
@@ -31,15 +35,26 @@ base_preset='{
 }'
 
 plugin_dir=$HOME/.config/omarchy/plugins/$id
+view_id=io.github.bmaltais.omaview
+view_command="omarchy-shell shell toggle $view_id"
+
+# omaview is installed (a manifest in the plugins folder) and enabled (an entry in shell.json's plugins list).
+view_enabled() {
+  [[ -f $HOME/.config/omarchy/plugins/$view_id/manifest.json ]] &&
+    jq -e --arg id "$view_id" '.plugins | map(type == "object" and .id == $id) | any' "$config" >/dev/null 2>&1
+}
 
 # The keys apply sets: the taskbar ones, plus each key whose feature file the installed StartBar has.
 # (without jq, usable below stops the run before either is used)
 full_preset=$base_preset preset=$base_preset
 if command -v jq >/dev/null; then
-  full_preset=$(jq -c '. + {startOnSuperTap: true, showQuickSettings: true, showTray: true}' <<<"$base_preset")
+  full_preset=$(jq -c --arg cmd "$view_command" '. + {startOnSuperTap: true, showQuickSettings: true, showTray: true, showTaskView: true, taskViewCommand: $cmd}' <<<"$base_preset")
   [[ -f $plugin_dir/SuperTap.lua ]] && preset=$(jq -c '. + {startOnSuperTap: true}' <<<"$preset")
   [[ -f $plugin_dir/QuickSettingsView.qml ]] && preset=$(jq -c '. + {showQuickSettings: true}' <<<"$preset")
   [[ -f $plugin_dir/TrayView.qml ]] && preset=$(jq -c '. + {showTray: true}' <<<"$preset")
+  if [[ -f $plugin_dir/TaskViewButton.qml ]] && view_enabled; then
+    preset=$(jq -c --arg cmd "$view_command" '. + {showTaskView: true, taskViewCommand: $cmd}' <<<"$preset")
+  fi
 fi
 
 say() { echo "taskbar: $*"; }
@@ -98,9 +113,13 @@ restore() {
     rm -f "$record"
     return 0
   fi
-  # Only the keys that were recorded (the preset may have grown or shrunk since), at the values apply gave them.
-  local recorded
-  recorded=$(jq -c --argjson full "$full_preset" '. as $s | $full | with_entries(select(.key as $k | $s | has($k)))' "$record")
+  # Only the keys that were recorded (the preset may have grown or shrunk since), at the values apply gave them; and,
+  # when key names are given, only those.
+  local recorded only
+  only=$(printf '%s\n' "$@" | jq -R . | jq -sc 'map(select(. != ""))')
+  recorded=$(jq -c --argjson full "$full_preset" --argjson only "$only" '. as $s | $full
+    | with_entries(select(.key as $k | ($s | has($k)) and (($only | length == 0) or ($only | index($k) != null))))' "$record")
+  (($# == 0)) || [[ $recorded != '{}' ]] || return 0 # named keys that were never recorded: nothing to do, nothing to say
   # Keys the owner changed since are theirs: reported, not touched.
   jq -r --arg id "$id" --argjson p "$recorded" --slurpfile s "$record" "$index as \$i | .plugins[\$i] as \$e | \$s[0] as \$s
     | \$p | keys[] as \$k
@@ -111,12 +130,18 @@ restore() {
   rewrite --arg id "$id" --argjson p "$recorded" --slurpfile s "$record" "$index as \$i | \$s[0] as \$s
     | .plugins[\$i] |= (reduce (\$p | keys[]) as \$k (.;
         if has(\$k) and .[\$k] == \$p[\$k] then (if \$s[\$k].present then .[\$k] = \$s[\$k].value else del(.[\$k]) end) else . end))"
-  rm -f "$record"
+  # All put back: the record goes. A few keys: only those leave it, and the rest stays for its own restore.
+  if (($# == 0)); then
+    rm -f "$record"
+  else
+    jq -c --argjson p "$recorded" 'del(.[$p | keys[]])' "$record" >"$record.tmp"
+    if jq -e 'length == 0' "$record.tmp" >/dev/null; then rm -f "$record" "$record.tmp"; else mv "$record.tmp" "$record"; fi
+  fi
   say "StartBar settings put back"
 }
 
 case ${1:-} in
   apply) apply ;;
-  restore) restore ;;
-  *) echo "usage: omadows-taskbar apply|restore" >&2; exit 1 ;;
+  restore) shift; restore "$@" ;;
+  *) echo "usage: omadows-taskbar apply|restore [KEY...]" >&2; exit 1 ;;
 esac

@@ -7,15 +7,19 @@
 # font, fetched from GitHub at pinned, checksummed versions into ~/.local/share. It is applied while an Omadows
 # theme is active, and your own values come back when you leave it or run uninstall.sh.
 # --taskbar sets up StartBar like the Windows 11 taskbar (centred icons, clock, snap layouts, grouped windows,
-# 85% opacity, bottom edge) by setting eight keys (up to eleven with a StartBar that has the Super tap, the Quick Settings flyout and the tray overflow) of its entry in ~/.config/omarchy/shell.json; it never
+# 85% opacity, bottom edge) by setting eight keys (up to thirteen with a StartBar that has the Super tap, the Quick Settings flyout, the tray overflow and the Task View button, the last one only with --taskview) of its entry in ~/.config/omarchy/shell.json; it never
 # creates the file or the entry. Each earlier value is recorded and uninstall.sh puts it back.
 # --topbar takes Omarchy's network, bluetooth, audio and tray widgets off the top bar while StartBar's Quick Settings and
 # tray overflow (set by --taskbar) show the same icons; each one's place is recorded and uninstall.sh puts it back (taskbar/omadows-topbar).
 # --switcher installs the Alt+Tab window switcher (plugin-switcher/, a shell plugin) into ~/.config/omarchy/plugins and
 # enables it. The themes take Alt+Tab for it only while it is installed and enabled; uninstall.sh disables and removes it.
+# --taskview installs the Win+Tab Task View: omaview, a shell plugin from its own repo (github.com/bmaltais/omaview, private until the
+# owner releases it), fetched at the commit pinned in taskview/omaview.conf and enabled. The themes take Super+Tab for it only while
+# it is installed and enabled (Omarchy's next/previous workspace move to Super+Ctrl+Right/Left); with --taskbar, StartBar's Task
+# View button too. uninstall.sh disables and removes it.
 # --files-only installs the theme folders and nothing else: no extras, no hints. The extras are turned on and off
 # one by one with ./extras (these flags call it); omalook uses both.
-# (OMADOWS_ASSETS_CONF points at another pins file; the tests use it.)
+# (OMADOWS_ASSETS_CONF and OMADOWS_TASKVIEW_CONF point at other pins files; the tests use them.)
 set -eu
 
 floating=0
@@ -23,6 +27,7 @@ appearance=0
 taskbar=0
 topbar=0
 switcher=0
+taskview=0
 files_only=0
 for arg in "$@"; do
   case $arg in
@@ -31,8 +36,9 @@ for arg in "$@"; do
     --taskbar) taskbar=1 ;;
     --topbar) topbar=1 ;;
     --switcher) switcher=1 ;;
+    --taskview) taskview=1 ;;
     --files-only) files_only=1 ;;
-    *) echo "usage: install.sh [--floating] [--appearance] [--taskbar] [--topbar] [--switcher] | --files-only" >&2; exit 1 ;;
+    *) echo "usage: install.sh [--floating] [--appearance] [--taskbar] [--topbar] [--switcher] [--taskview] | --files-only" >&2; exit 1 ;;
   esac
 done
 
@@ -56,6 +62,7 @@ for name in "${themes[@]}"; do
 done
 
 ((switcher)) && "$here/extras" check switcher
+((taskview)) && "$here/extras" check taskview
 
 mkdir -p "$dest"
 stage=
@@ -98,6 +105,13 @@ else
   echo "For Windows-style floating windows, run: ./install.sh --floating"
 fi
 
+if ((taskview)); then
+  "$here/extras" on taskview
+else
+  echo
+  echo "For a Windows-style Win+Tab Task View (the omaview plugin, fetched from its own repo), run: ./install.sh --taskview"
+fi
+
 if ((taskbar)); then
   "$here/extras" on taskbar
 else
@@ -129,5 +143,5 @@ if [[ -n $active && -f $dest/$active/$marker ]]; then
 fi
 echo
 echo "The theme also takes Super+E, L, I, V, Shift+S, Ctrl+Shift+Esc, Alt+F4 and the arrows;"
-echo "with StartBar also Super+D (show desktop) and a tap of Super (Start menu), and with --switcher Alt+Tab."
+echo "with StartBar also Super+D (show desktop) and a tap of Super (Start menu), with --switcher Alt+Tab and with --taskview Win+Tab (Omarchy's next/previous workspace move to Super+Ctrl+Right/Left)."
 echo "To keep Omarchy's own keys: mkdir -p ~/.config/omadows && touch ~/.config/omadows/no-keys"

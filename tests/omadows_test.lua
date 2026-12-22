@@ -166,7 +166,7 @@ local function keys_world(opts)
     exec_cmd = function(c) k.exec[#k.exec + 1] = c end,
     dsp = {
       close = function() return { dsp = "close" } end,
-      focus = function(a) return { dsp = "focus", direction = a.direction } end,
+      focus = function(a) return { dsp = "focus", direction = a.direction, workspace = a.workspace } end,
       window = {
         close = function() return { dsp = "wclose" } end,
         fullscreen = function(a) return { dsp = "fullscreen", mode = a.mode, action = a.action } end,
@@ -573,6 +573,49 @@ remove("hypr")
 write("omadows/no-keys", "")
 k = keys_world(); run(k)
 expect("switcher: the no-keys file turns it off with the other keys", next(k.raw) == nil and next(k.binds) == nil)
+remove("omadows"); remove("omarchy")
+
+-- ---------------------------------------------------------------- Win+Tab (the omaview plugin's key)
+local view_id = "io.github.bmaltais.omaview"
+local function install_view(enabled)
+  write("omarchy/plugins/" .. view_id .. "/manifest.json", "{}")
+  write("omarchy/shell.json", enabled and ('{ "plugins": [ {"id": "x"}, { "id" : "' .. view_id .. '" } ] }') or '{ "plugins": [ {"id": "x"} ] }')
+end
+local function view_untouched(k) return disp(k, "SUPER + TAB") == nil and not chord_unbound(k, "SUPER + TAB") and disp(k, "SUPER + CTRL + RIGHT") == nil and disp(k, "SUPER + CTRL + LEFT") == nil end
+
+remove("omarchy"); remove("hypr"); remove("omadows")
+k = keys_world(); run(k)
+expect("taskview: not installed, Super+Tab is Omarchy's", view_untouched(k))
+install_view(false)
+k = keys_world(); run(k)
+expect("taskview: installed but not enabled in shell.json, Super+Tab is Omarchy's", view_untouched(k))
+remove("omarchy/plugins"); write("omarchy/shell.json", '{ "plugins": [ {"id": "' .. view_id .. '"} ] }')
+k = keys_world(); run(k)
+expect("taskview: enabled but not installed, Super+Tab is Omarchy's", view_untouched(k))
+
+install_view(true)
+k = keys_world(); run(k)
+expect("taskview: Super+Tab toggles the plugin's panel and takes the key from Omarchy",
+  type(disp(k, "SUPER + TAB")) == "table" and disp(k, "SUPER + TAB").panel == view_id and chord_unbound(k, "SUPER + TAB"))
+expect("taskview: Omarchy's next workspace is on Super+Ctrl+Right", disp(k, "SUPER + CTRL + RIGHT").dsp == "focus" and disp(k, "SUPER + CTRL + RIGHT").workspace == "m+1")
+expect("taskview: Omarchy's previous workspace is on Super+Ctrl+Left", disp(k, "SUPER + CTRL + LEFT").dsp == "focus" and disp(k, "SUPER + CTRL + LEFT").workspace == "m-1")
+expect("taskview: Super+Shift+Tab, Super+Ctrl+Tab and Alt+Tab stay as they are", not chord_unbound(k, "SUPER + SHIFT + TAB")
+  and not chord_unbound(k, "SUPER + CTRL + TAB") and disp(k, "ALT + TAB") == nil and not chord_unbound(k, "ALT + TAB"))
+
+write("hypr/bindings.lua", 'o.bind("super+tab", "My own", "x")\n')
+k = keys_world(); run(k)
+expect("taskview: Super+Tab in your own bindings.lua wins: nothing taken, nothing moved", view_untouched(k))
+write("hypr/bindings.lua", 'o.bind("SUPER + CTRL + LEFT", "My own", "x")\n')
+k = keys_world(); run(k)
+expect("taskview: your own Super+Ctrl+Left stays yours; the other moved key and Super+Tab are still taken",
+  disp(k, "SUPER + TAB") ~= nil and disp(k, "SUPER + CTRL + LEFT") == nil and disp(k, "SUPER + CTRL + RIGHT") ~= nil)
+write("hypr/bindings.lua", '-- o.bind("SUPER + TAB", "My own", "x")\n')
+k = keys_world(); run(k)
+expect("taskview: a commented-out Super+Tab does not count", disp(k, "SUPER + TAB") ~= nil)
+remove("hypr")
+write("omadows/no-keys", "")
+k = keys_world(); run(k)
+expect("taskview: the no-keys file turns it off with the other keys", next(k.binds) == nil)
 remove("omadows"); remove("omarchy")
 
 -- the arrows

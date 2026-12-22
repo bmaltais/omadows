@@ -25,6 +25,9 @@ omadows uses no Microsoft wallpaper, font, icon, sound or logo; the name only sa
   drops the network, bluetooth, audio and tray icons it would show twice. See [Top bar](#top-bar).
 - **Alt+Tab** (opt-in, `--switcher`): a Windows 11-style window switcher, a card with one tile per window, in place
   of Omarchy's blind focus cycling. See [Alt+Tab](#alttab).
+- **Win+Tab** (opt-in, `--taskview`): a Windows 11-style Task View, every window of the monitor as a tile grouped by
+  workspace. It is the shell plugin [omaview](https://github.com/bmaltais/omaview), a separate repo that `--taskview`
+  fetches. See [Win+Tab](#wintab).
 - **Keys**: see below.
 
 ## Install
@@ -32,7 +35,7 @@ omadows uses no Microsoft wallpaper, font, icon, sound or logo; the name only sa
 ```bash
 git clone <this repo>
 cd omadows
-./install.sh --floating --appearance --taskbar --topbar --switcher   # all five are opt-in; without them nothing else of yours is changed
+./install.sh --floating --appearance --taskbar --topbar --switcher --taskview   # all six are opt-in; without them nothing else of yours is changed
 ```
 
 `--floating` makes windows float by default, as in Windows: titlebars, dragging and snapping only apply to
@@ -40,7 +43,7 @@ floating windows. It sets Omarchy's default workspace layout (Appearance > Works
 puts the earlier one back. Workspaces with windows on them keep their current layout.
 
 `--appearance` is described under [Inside apps](#inside-apps), `--taskbar` under [Taskbar](#taskbar), `--topbar` under
-[Top bar](#top-bar), `--switcher` under [Alt+Tab](#alttab).
+[Top bar](#top-bar), `--switcher` under [Alt+Tab](#alttab), `--taskview` under [Win+Tab](#wintab).
 
 It copies `omadows` and `omadows-light` into `~/.config/omarchy/themes/`, and refuses to overwrite a folder of
 that name that it did not make. It does not switch theme. Do that with:
@@ -67,6 +70,7 @@ no Windows keys, with the colours only.
 | Ctrl+Shift+Esc | Task manager (btop in a terminal) | (free) |
 | Alt+F4 | Close the window | (free) |
 | Alt+Tab / Alt+Shift+Tab | Window switcher (needs `--switcher`; see [Alt+Tab](#alttab)) | Focus the next / previous window, with nothing on screen |
+| Super+Tab | Task View (needs `--taskview`; see [Win+Tab](#wintab)) | Next workspace, moved to Super+Ctrl+Right (previous: Super+Ctrl+Left; Super+Shift+Tab still goes back) |
 | Super+Left / Right | Snap a floating window to the left or right half | Move focus |
 | Super+Up | Maximize a floating window | Move focus |
 | Super+Down | Restore a maximized floating window, else minimize it | Move focus |
@@ -86,7 +90,7 @@ uninstalling removes them.
 
 `./install.sh --taskbar` needs [StartBar](https://github.com/bmaltais/StartBar), enabled in Omarchy's shell, and
 `jq`. It sets these keys in StartBar's entry (`io.github.bmaltais.startbar`) of `~/.config/omarchy/shell.json`
-and no others (nine with a StartBar that has the Super tap, eleven with one that also has the Quick Settings flyout and the tray overflow; key names and types as in StartBar's `docs/SETTINGS.md`):
+and no others (nine with a StartBar that has the Super tap, eleven with one that also has the Quick Settings flyout and the tray overflow, thirteen with the Task View button too; key names and types as in StartBar's `docs/SETTINGS.md`):
 
 | Key | Value | Why |
 | --- | --- | --- |
@@ -140,6 +144,13 @@ opens the Quick Settings flyout. Like every other key it is recorded and put bac
 **Tray.** `--taskbar` also sets `showTray` to `true` only when the installed StartBar has `TrayView.qml` in its plugin
 folder (older ones are left untouched). StartBar then shows a `^` button before the Status button, as Windows does, and a
 click opens a flyout with the tray icons of running apps. Recorded and put back exactly like `showQuickSettings`.
+
+**Task View button.** `--taskbar` also sets `showTaskView` to `true` and `taskViewCommand` to
+`omarchy-shell shell toggle io.github.bmaltais.omaview`, but only when the installed StartBar has `TaskViewButton.qml` in
+its plugin folder **and** omaview (see [Win+Tab](#wintab)) is installed and enabled: no button that does nothing. StartBar
+then shows Windows' Task View button next to Start, and a click runs the command. Run `./extras on taskview` before
+`./extras on taskbar` (`extras on all` does), or run `./extras on taskbar` again afterwards. `./extras off taskview` puts
+these two keys back at once and leaves the rest of the preset. Recorded and put back exactly like `showQuickSettings`.
 
 **Undo.** The first `--taskbar` records each key's earlier value, or that it was absent, in
 `~/.local/state/omadows/taskbar.json`; running it again does not record the preset as the original.
@@ -240,6 +251,32 @@ same name is never touched, and `install.sh --switcher` refuses to start over on
 **Limits.** Clicking a tile (or beside the card) ends the session in the plugin, but Hyprland still counts Alt as held
 until you let go, so the arrow keys and Escape stay taken for those moments. Windows of other monitors are not listed. The blur
 behind the card needs Hyprland's blur on, as the themes set it.
+
+## Win+Tab
+
+`./install.sh --taskview` (or `./extras on taskview`) installs the Task View: a Windows 11-style overlay with every window of the
+monitor as a tile, grouped by workspace, and a strip of the monitor's workspaces. It is **not part of this repo**: it is
+the shell plugin [omaview](https://github.com/bmaltais/omaview) (`io.github.bmaltais.omaview`, MIT, same author), which has its
+own README, tests and issues. The extra clones it from GitHub at the commit pinned in `taskview/omaview.conf`, checks that the
+checkout is exactly that commit, and only then puts it in `~/.config/omarchy/plugins/` with a `.omadows` marker (which records
+the commit) and enables it with `omarchy plugin enable`. Needs `git`.
+
+**omaview is private until the owner releases it.** On a machine that cannot read the repository (or without a network),
+the fetch fails; the extra says so, installs nothing and leaves everything as it was, and the other extras go on.
+
+**Keys.** With the plugin installed and enabled, the themes bind Super+Tab to it (Omarchy's `{ panel = id }` dispatcher, a
+toggle) and move what Omarchy had on that key, next workspace, to Super+Ctrl+Right, with previous workspace on Super+Ctrl+Left.
+Super+Shift+Tab, Super+Ctrl+Tab and Alt+Tab stay as they are. They load at `omarchy theme set`, so run that again after
+installing. If your own `~/.config/hypr/bindings.lua` names Super+Tab, nothing is taken or moved (a moved key you bound yourself
+is not taken either); `~/.config/omadows/no-keys` turns it off with the other keys; with the plugin not installed or not
+enabled, Super+Tab is Omarchy's. With `--taskbar`, StartBar's Task View button as well (see [Taskbar](#taskbar)).
+
+**Undo.** `./extras off taskview` and `uninstall.sh` put back StartBar's two button keys, disable the plugin and remove it, only
+where the folder has our marker: a foreign folder of that name is never touched, and the install refuses to start over one.
+The keys go with the themes.
+
+**Move the pin.** Read omaview's new commit, put its hash in `taskview/omaview.conf`, run `scripts/check`.
+`OMADOWS_TASKVIEW_CONF` points at another pins file (a local repository as the URL); the tests use it, with no network.
 
 ## Inside apps
 

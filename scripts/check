@@ -67,6 +67,17 @@ while read -r name url sha _; do
   grep -q "$repo" "$root/CREDITS.md" || fail "CREDITS.md does not credit $repo"
 done <"$root/appearance/assets.conf"
 
+# ---- --taskview downloads: omaview is its own repo, pinned to a full commit of a GitHub repo, and CREDITS.md names it
+pins=0
+while read -r name url commit _; do
+  [[ -z $name || $name == \#* ]] && continue
+  pins=$((pins + 1))
+  [[ $name == omaview && $url =~ ^https://github\.com/[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$ ]] || fail "omaview.conf: $name $url is not a GitHub repository"
+  [[ $commit =~ ^[0-9a-f]{40}$ ]] || fail "omaview.conf: $name is not pinned to a full commit"
+  grep -q "$(cut -d/ -f4-5 <<<"$url")" "$root/CREDITS.md" || fail "CREDITS.md does not credit $url"
+done <"$root/taskview/omaview.conf"
+((pins == 1)) || fail "omaview.conf: expected one pin, found $pins"
+
 # ---- terminal files: Omarchy's template output, plus Omadows' see-through lines and nothing else
 omarchy_path=${OMARCHY_PATH:-/usr/share/omarchy}
 if [[ -x $omarchy_path/bin/omarchy-theme-set-templates ]]; then
@@ -99,6 +110,7 @@ grep -qE '^background-opacity = 0\.9[0-9]*$' "$root/themes/omadows/ghostty.conf"
 "$root/tests/taskbar.sh" || failed=1
 "$root/tests/topbar.sh" || failed=1
 "$root/tests/switcher.sh" || failed=1
+"$root/tests/taskview.sh" || failed=1
 "$root/tests/extras.sh" || failed=1
 
 # ---- shell scripts

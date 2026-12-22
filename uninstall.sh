@@ -36,7 +36,7 @@ done
 ((${#ours[@]} > 0)) || echo "uninstall: no omadows themes in $dest"
 rm -f "$state/previous-theme"
 
-# The extras (install.sh --floating, --taskbar, --switcher, --appearance), each back to what it was: see ./extras.
+# The extras (install.sh --floating, --taskview, --taskbar, --switcher, --appearance), each back to what it was: see ./extras.
 "$here/extras" off all
 # What --appearance fetched (extras off leaves it, so that turning it on again needs no download), and the state.
 "$here/appearance/omadows-appearance" --remove-assets

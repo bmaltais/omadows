@@ -31,6 +31,8 @@ photographed or taken from another work. They are released under the repo's MIT 
   [StartBar](https://github.com/bmaltais/StartBar) (MIT, same author) for window pictures through Quickshell's screencopy. No code is
   copied. It is tested with [omarchy-plugin-devkit](https://github.com/bmaltais/omarchy-plugin-devkit) (MIT, same author), which is
   not part of what ships.
+- The Win+Tab Task View is the shell plugin [bmaltais/omaview](https://github.com/bmaltais/omaview) (MIT, same author), a separate repo
+  that `install.sh --taskview` fetches at the commit pinned in `taskview/omaview.conf`; none of it is copied here.
 - The palettes are original, chosen to feel like Windows 11's neutral surfaces and blue accent. They
   are not copied from Windows Terminal's schemes or from any Microsoft file.
 

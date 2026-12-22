@@ -3,6 +3,7 @@
 #   floating    new windows float (Windows-style titlebars, drag, snap); the earlier workspace layout comes back on off
 #   appearance  a Fluent GTK theme, Win11 icons, a Fluent cursor and the Selawik font, applied while an Omadows theme is active
 #   taskbar     StartBar set up like the Windows 11 taskbar
+#   taskview    the Win+Tab Task View: the shell plugin omaview (its own repo), fetched at a pinned commit (taskview/omaview.conf)
 #   topbar      Omarchy's top bar without the network, bluetooth, audio and tray icons that StartBar's Quick Settings and tray overflow show
 #   switcher    the Alt+Tab window switcher (plugin-switcher/, a shell plugin)
 # Usage: extras on [--refresh] NAME...|all     turn on; --refresh fetches the appearance assets again (install.sh does)
@@ -11,16 +12,20 @@
 #                                              somebody else's) or "NAME on ours" (on, and we hold the earlier value)
 #        extras previous-theme                 the theme install.sh recorded as the one to go back to (nothing if none)
 #        extras check NAME...                  refuse (exit 1) when a folder of ours belongs to somebody else; changes nothing
-# install.sh --floating|--appearance|--taskbar|--topbar|--switcher call `extras on`, uninstall.sh calls `extras off all`, and
+# install.sh --floating|--appearance|--taskview|--taskbar|--topbar|--switcher call `extras on`, uninstall.sh calls `extras off all`, and
 # omalook calls both. Each extra keeps its own record of the earlier values in ~/.local/state/omadows, once.
 set -eu
 
 here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 state=${XDG_STATE_HOME:-$HOME/.local/state}/omadows
 marker=.omadows
-all=(appearance floating taskbar topbar switcher)
+# taskview before taskbar: the taskbar preset adds StartBar's Task View button only once omaview is installed and enabled.
+all=(appearance floating taskview taskbar topbar switcher)
 switcher_id=io.github.bmaltais.omadows-switcher
 switcher_dest=$HOME/.config/omarchy/plugins/$switcher_id
+taskview_id=io.github.bmaltais.omaview
+taskview_dest=$HOME/.config/omarchy/plugins/$taskview_id
+taskview_conf=${OMADOWS_TASKVIEW_CONF:-$here/taskview/omaview.conf}
 hook=$HOME/.config/omarchy/hooks/theme-set.d/omadows-appearance
 appearance=$here/appearance/omadows-appearance
 
@@ -73,6 +78,71 @@ taskbar_check() { :; }
 taskbar_status() { [[ -f $state/taskbar.json ]] && echo ours; }
 taskbar_on() { "$here/taskbar/omadows-taskbar" apply; }
 taskbar_off() { "$here/taskbar/omadows-taskbar" restore || echo "uninstall: could not put StartBar's settings back; see above." >&2; }
+
+# ---------------------------------------------------------------- taskview
+# omaview is not part of this repo: it is cloned from the pinned URL and commit of taskview/omaview.conf, checked out, compared with
+# the pin, and only then moved into place, so a failure leaves the plugins folder as it was. While the repo is private, a machine
+# without access to it says so and installs nothing. The folder is ours when it holds our marker (which also records the commit).
+taskview_check() { [[ ! -e $taskview_dest || -f $taskview_dest/$marker ]] || refuse "$taskview_dest" plugin; }
+taskview_status() { [[ -f $taskview_dest/$marker ]] && echo ours; }
+taskview_fail() { echo "install: $*" >&2; echo "install: the Task View was not installed; nothing was changed." >&2; }
+# Clones the pin into the empty folder $1 and removes .git; fails (with a message) when anything is not as pinned.
+taskview_fetch() {
+  local stage=$1 name url commit got
+  read -r name url commit _ < <(grep -E '^omaview[[:space:]]' "$taskview_conf" 2>/dev/null || true) || true
+  if [[ -z ${url:-} || ! ${commit:-} =~ ^[0-9a-f]{40}$ ]]; then
+    taskview_fail "$taskview_conf has no omaview pin (a git URL and a full 40-character commit)."
+    return 1
+  fi
+  command -v git >/dev/null || { taskview_fail "git is needed to fetch omaview."; return 1; }
+  if ! GIT_TERMINAL_PROMPT=0 git clone --quiet --no-checkout "$url" "$stage" 2>/dev/null; then
+    taskview_fail "could not fetch omaview from $url (no network, or the repository is private until the owner releases it)."
+    return 1
+  fi
+  if ! git -C "$stage" -c advice.detachedHead=false checkout --quiet --detach "$commit" 2>/dev/null; then
+    taskview_fail "$url has no commit $commit, the pin in $taskview_conf."
+    return 1
+  fi
+  got=$(git -C "$stage" rev-parse HEAD 2>/dev/null || true)
+  if [[ $got != "$commit" ]]; then
+    taskview_fail "checked out ${got:-nothing}, not the pinned $commit; refusing it."
+    return 1
+  fi
+  rm -rf "${stage:?}/.git"
+  echo "Installed by omadows extras on taskview: omaview $commit from $url. Turning it off or uninstall.sh removes this folder." >"$stage/$marker"
+}
+taskview_on() {
+  local stage
+  taskview_check
+  mkdir -p "$(dirname "$taskview_dest")"
+  stage=$(mktemp -d "$(dirname "$taskview_dest")/.$taskview_id.XXXXXX")
+  chmod 755 "$stage"
+  if ! taskview_fetch "$stage"; then
+    rm -rf "${stage:?}"
+    return 0 # said so; the other extras go on (this one is the only one that needs another repo)
+  fi
+  rm -rf "${taskview_dest:?}"
+  mv "$stage" "$taskview_dest"
+  echo "installed the Task View plugin $taskview_id"
+  # As the switcher: the running shell has to know the folder before it can enable it; both are best effort.
+  omarchy-shell -q shell rescanPlugins >/dev/null 2>&1 || true
+  if omarchy plugin enable "$taskview_id"; then
+    echo "enabled it; the themes take Win+Tab for it the next time one loads (omarchy theme set NAME)"
+    [[ -f $state/taskbar.json ]] && echo "For StartBar's Task View button, run: ./extras on taskbar"
+  else
+    echo "install: could not enable it. Start the Omarchy shell, then run: omarchy plugin enable $taskview_id" >&2
+  fi
+  return 0
+}
+taskview_off() {
+  # A folder without our marker is somebody's own and stays. StartBar's button goes first, so that it never points at a
+  # plugin that is gone: only its two settings are put back, the rest of the taskbar preset stays.
+  [[ -f $taskview_dest/$marker ]] || return 0
+  "$here/taskbar/omadows-taskbar" restore showTaskView taskViewCommand || echo "uninstall: could not put StartBar's Task View button back; see above." >&2
+  omarchy plugin disable "$taskview_id" >/dev/null 2>&1 || true
+  rm -rf "${taskview_dest:?}"
+  echo "removed the Task View plugin $taskview_id"
+}
 
 # ---------------------------------------------------------------- topbar
 # After taskbar in `all`, which sets showQuickSettings and showTray; off works in either order (it does not look at that key).

@@ -81,6 +81,8 @@ done
 entry_has startOnSuperTap && fail "--taskbar: set startOnSuperTap for a StartBar without SuperTap.lua (2.0.2)"
 entry_has showQuickSettings && fail "--taskbar: set showQuickSettings for a StartBar without QuickSettingsView.qml"
 entry_has showTray && fail "--taskbar: set showTray for a StartBar without TrayView.qml"
+entry_has showTaskView && fail "--taskbar: set showTaskView for a StartBar without TaskViewButton.qml"
+entry_has taskViewCommand && fail "--taskbar: set taskViewCommand for a StartBar without TaskViewButton.qml"
 [[ $(stat -c %a "$cfg") == 600 ]] || fail "--taskbar: changed the file's mode"
 [[ -z $(find "$home/.config/omarchy" -maxdepth 1 -name 'shell.json.*') ]] || fail "--taskbar: left a temporary file"
 [[ $(jq -c '.alignment' "$state/taskbar.json") == '{"present":true,"value":"left"}' ]] || fail "--taskbar: earlier alignment not recorded"
@@ -351,6 +353,98 @@ run "$root/install.sh" --taskbar >/dev/null 2>&1
 rm -f "$home/.config/omarchy/plugins/$id/TrayView.qml"
 run "$root/uninstall.sh" >/dev/null 2>&1 || fail "tray downgrade: uninstall failed"
 cmp -s "$cfg" "$scratch/original" || fail "tray downgrade: shell.json is not as it was"
+
+# ---- a StartBar with TaskViewButton.qml gets showTaskView=true and taskViewCommand, but only once omaview is installed AND enabled
+view=io.github.bmaltais.omaview
+cmd="omarchy-shell shell toggle $view"
+with_button() { mkdir -p "$home/.config/omarchy/plugins/$id"; : >"$home/.config/omarchy/plugins/$id/TaskViewButton.qml"; }
+with_view() { mkdir -p "$home/.config/omarchy/plugins/$view"; echo '{}' >"$home/.config/omarchy/plugins/$view/manifest.json"; }
+view_enabled() { jq --arg v "$view" '.plugins += [{id: $v}]' "$cfg" >"$cfg.new" && mv "$cfg.new" "$cfg"; }
+new_home v "$fixture"
+with_button; with_view; view_enabled
+cp "$cfg" "$scratch/original"
+run "$root/install.sh" --taskbar >"$scratch/out" 2>&1 || fail "taskview: --taskbar failed"
+[[ $(entry_get showTaskView) == true && $(entry_get taskViewCommand) == "\"$cmd\"" ]] || fail "taskview: the two keys are not set: $(entry_get showTaskView) $(entry_get taskViewCommand)"
+entry_has showTray && fail "taskview: set showTray for a StartBar without TrayView.qml"
+[[ $(jq -c '.showTaskView' "$state/taskbar.json") == '{"present":false}' && $(jq -c '.taskViewCommand' "$state/taskbar.json") == '{"present":false}' ]] || fail "taskview: absent keys not recorded as absent"
+grep -q 'showTaskView=true' "$scratch/out" || fail "taskview: the message does not name showTaskView"
+grep -q 'taskViewCommand=omarchy-shell shell toggle' "$scratch/out" || fail "taskview: the message does not name taskViewCommand"
+cp "$state/taskbar.json" "$scratch/record"; cp "$cfg" "$scratch/once"
+run "$root/install.sh" --taskbar >/dev/null 2>&1 || fail "taskview: --taskbar again failed"
+cmp -s "$state/taskbar.json" "$scratch/record" || fail "taskview twice: recorded the preset as the original"
+cmp -s "$cfg" "$scratch/once" || fail "taskview twice: changed the file"
+run "$root/extras" off taskbar >/dev/null 2>&1 || fail "taskview: extras off taskbar failed"
+cmp -s "$cfg" "$scratch/original" || { fail "taskview: extras off: shell.json is not as it was"; diff "$scratch/original" "$cfg"; }
+[[ ! -e $state/taskbar.json ]] || fail "taskview: extras off: left its record"
+
+# each of the three missing is no button: the file, the plugin folder, the plugin's entry in shell.json
+new_home vnofile "$fixture"; with_view; view_enabled
+run "$root/install.sh" --taskbar >/dev/null 2>&1
+entry_has showTaskView && fail "taskview: set it for a StartBar without TaskViewButton.qml"
+new_home vnoplugin "$fixture"; with_button
+run "$root/install.sh" --taskbar >/dev/null 2>&1
+entry_has showTaskView || entry_has taskViewCommand && fail "taskview: set it with no omaview plugin"
+new_home vnotenabled "$fixture"; with_button; with_view
+run "$root/install.sh" --taskbar >/dev/null 2>&1
+entry_has showTaskView || entry_has taskViewCommand && fail "taskview: set it with omaview installed but not enabled"
+new_home vnotinstalled "$fixture"; with_button; view_enabled
+run "$root/install.sh" --taskbar >/dev/null 2>&1
+entry_has showTaskView || entry_has taskViewCommand && fail "taskview: set it with omaview enabled but not installed"
+
+# an earlier value comes back: the owner's own false and their own command
+new_home vprev "$(jq --arg id "$id" '(.plugins[] | select(.id == $id)) += {showTaskView: false, taskViewCommand: "hyprctl dispatch overview"}' <<<"$fixture")"
+with_button; with_view; view_enabled
+cp "$cfg" "$scratch/original"
+run "$root/install.sh" --taskbar >/dev/null 2>&1 || fail "taskview prev: --taskbar failed"
+[[ $(entry_get showTaskView) == true && $(entry_get taskViewCommand) == "\"$cmd\"" ]] || fail "taskview prev: not set"
+run "$root/uninstall.sh" >/dev/null 2>&1 || fail "taskview prev: uninstall failed"
+cmp -s "$cfg" "$scratch/original" || { fail "taskview prev: shell.json is not as it was"; diff "$scratch/original" "$cfg"; }
+
+# an older StartBar leaves the owner's own two keys alone
+new_home vold "$(jq --arg id "$id" '(.plugins[] | select(.id == $id)) += {showTaskView: true, taskViewCommand: "mine"}' <<<"$fixture")"
+with_view; view_enabled
+cp "$cfg" "$scratch/original"
+run "$root/install.sh" --taskbar >/dev/null 2>&1 || fail "taskview old: --taskbar failed"
+[[ $(entry_get showTaskView) == true && $(entry_get taskViewCommand) == '"mine"' ]] || fail "taskview old: changed the owner's keys"
+[[ $(jq -c 'has("showTaskView") or has("taskViewCommand")' "$state/taskbar.json") == false ]] || fail "taskview old: recorded the owner's keys"
+run "$root/uninstall.sh" >/dev/null 2>&1
+[[ $(entry_get showTaskView) == true && $(entry_get taskViewCommand) == '"mine"' ]] || fail "taskview old: uninstall changed the owner's keys"
+
+# the owner changed one since: left alone and reported
+new_home vchanged "$fixture"
+with_button; with_view; view_enabled
+run "$root/install.sh" --taskbar >/dev/null 2>&1
+jq --arg id "$id" '(.plugins[] | select(.id == $id)) |= (.taskViewCommand = "my-overview")' "$cfg" >"$cfg.new" && mv "$cfg.new" "$cfg"
+run "$root/uninstall.sh" >"$scratch/out" 2>&1 || fail "taskview changed since: uninstall failed"
+[[ $(entry_get taskViewCommand) == '"my-overview"' ]] || fail "taskview changed since: overwrote the owner's command"
+grep -q 'left taskViewCommand alone' "$scratch/out" || fail "taskview changed since: not reported"
+entry_has showTaskView && fail "taskview changed since: showTaskView was not put back"
+
+# StartBar (the file) and omaview arrive between two runs: recorded when first set, and still comes back
+new_home vupdate "$fixture"
+cp "$cfg" "$scratch/original"
+run "$root/install.sh" --taskbar >/dev/null 2>&1
+entry_has showTaskView && fail "taskview update: set before the button existed"
+with_button; with_view; view_enabled
+run "$root/install.sh" --taskbar >/dev/null 2>&1 || fail "taskview update: second --taskbar failed"
+[[ $(entry_get showTaskView) == true ]] || fail "taskview update: not set after the update"
+[[ $(jq -c '.alignment' "$state/taskbar.json") == '{"present":true,"value":"left"}' ]] || fail "taskview update: lost the first record"
+rm -f "$home/.config/omarchy/plugins/$id/TaskViewButton.qml"  # and StartBar downgraded after the preset: still comes back
+run "$root/uninstall.sh" >/dev/null 2>&1 || fail "taskview update: uninstall failed"
+diff <(jq -S . "$scratch/original") <(jq -S --arg v "$view" 'del(.plugins[] | select(.id == $v))' "$cfg") >/dev/null || fail "taskview update: shell.json is not as it was (omaview's own entry aside)"
+
+# restore with key names: those two come back, the record keeps the rest, and a second call has nothing to do
+new_home vpart "$fixture"
+with_button; with_view; view_enabled; with_tray
+run "$root/install.sh" --taskbar >/dev/null 2>&1
+run "$root/taskbar/omadows-taskbar" restore showTaskView taskViewCommand >"$scratch/out" 2>&1 || fail "restore KEY: failed"
+entry_has showTaskView || entry_has taskViewCommand && fail "restore KEY: did not put the two keys back"
+[[ $(entry_get showTray) == true && $(entry_get opacity) == 0.85 ]] || fail "restore KEY: put back more than asked"
+[[ $(jq -c 'has("showTaskView") or has("taskViewCommand")' "$state/taskbar.json") == false && $(jq -c 'has("showTray")' "$state/taskbar.json") == true ]] || fail "restore KEY: the record is wrong"
+run "$root/taskbar/omadows-taskbar" restore showTaskView taskViewCommand >"$scratch/out" 2>&1 || fail "restore KEY twice: failed"
+[[ ! -s $scratch/out ]] || fail "restore KEY twice: said something about keys it has nothing for: $(cat "$scratch/out")"
+run "$root/uninstall.sh" >/dev/null 2>&1
+[[ ! -e $state/taskbar.json ]] || fail "restore KEY: the full restore left the record"
 
 ((failed == 0)) && echo "taskbar tests: ok"
 exit "$failed"

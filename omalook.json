@@ -29,6 +29,11 @@
         "default": true
       },
       {
+        "name": "taskview",
+        "description": "Windows-style Win+Tab Task View (the omaview plugin, fetched from its own repo at a pinned commit; Omarchy's next/previous workspace move to Super+Ctrl+Right/Left)",
+        "default": true
+      },
+      {
         "name": "taskbar",
         "description": "StartBar set up like the Windows 11 taskbar",
         "default": true
