@@ -227,8 +227,13 @@ folders:
 ```bash
 ./extras on floating taskbar      # or: appearance, switcher, all
 ./extras off taskbar              # each puts its own earlier values back
-./extras status                   # one line per extra: "NAME on" or "NAME off"
+./extras status                   # one line per extra: "NAME off", "NAME on ours" or "NAME on"
+./extras previous-theme           # the theme install.sh recorded as the one to go back to
 ```
+
+`NAME on ours` means omadows holds a record of your earlier value for that extra (the layout, StartBar's keys, the
+plugin folder, the hook), so turning it off puts that value back. `NAME on` is the one case where an extra is on with no
+such record: your own floating layout, which is not ours to change. `omalook` reads both.
 
 `./install.sh --files-only` installs just the theme folders. `omalook` uses these two to switch the whole look in one
 step. Turning `appearance` off keeps the downloaded GTK theme, icons, cursor and font on disk, so turning it on again

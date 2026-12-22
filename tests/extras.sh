@@ -49,7 +49,7 @@ run "$root/extras" on floating switcher >/dev/null 2>&1 || fail "extras on float
 [[ $(cat "$home/layout") == floating ]] || fail "on floating: layout not floating"
 [[ -f $plugin/manifest.json ]] || fail "on switcher: plugin missing"
 grep -qx "omarchy plugin enable $id" "$home/calls" || fail "on switcher: did not enable"
-[[ $(status) == "appearance off floating on taskbar off switcher on " ]] || fail "status after on: $(status)"
+[[ $(status) == "appearance off floating on ours taskbar off switcher on ours " ]] || fail "status after on: $(status)"
 run "$root/extras" on floating >/dev/null 2>&1
 [[ $(cat "$home/.local/state/omadows/previous-layout") == dwindle ]] || fail "on floating twice: recorded floating as the original"
 
@@ -61,6 +61,23 @@ grep -qx "omarchy plugin disable $id" "$home/calls" || fail "off switcher: did n
 [[ -f $themes/omadows/.omadows && -f $themes/omadows-light/.omadows ]] || fail "off: removed a theme"
 [[ $(status) == "appearance off floating off taskbar off switcher off " ]] || fail "status after off: $(status)"
 run "$root/extras" off all >/dev/null 2>&1 || fail "extras off all twice failed"
+
+# a floating layout with no record of ours is the owner's own: "on", not "on ours"; with our record it is ours
+new_home fl
+echo floating >"$home/layout"
+[[ $(status) == "appearance off floating on taskbar off switcher off " ]] || fail "status: the owner's own floating layout: $(status)"
+run "$root/extras" on floating >/dev/null 2>&1
+mkdir -p "$home/.local/state/omadows" && echo floating >"$home/.local/state/omadows/previous-layout"
+[[ $(status) == "appearance off floating on ours taskbar off switcher off " ]] || fail "status: floating with our record: $(status)"
+run "$root/extras" off floating >/dev/null 2>&1
+[[ $(cat "$home/layout") == floating && $(status) == "appearance off floating on taskbar off switcher off " ]] || fail "off floating: the original floating layout is not back as the owner's own: $(status)"
+
+# previous-theme: what install.sh recorded
+new_home pt
+[[ -z $(run "$root/extras" previous-theme) ]] || fail "previous-theme: not empty in a fresh home"
+echo glassy >"$home/.local/state/omarchy/current/theme.name"
+run "$root/install.sh" --files-only >/dev/null 2>&1
+[[ $(run "$root/extras" previous-theme) == glassy ]] || fail "previous-theme: $(run "$root/extras" previous-theme), not glassy"
 
 # refusals: a plugin folder or a hook that is not ours, and bad arguments
 new_home b
