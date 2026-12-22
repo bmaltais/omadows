@@ -179,6 +179,8 @@ local function keys_world(opts)
     k.binds[keys] = { description = description, dispatcher = dispatcher, options = options }
     if type(dispatcher) == "function" then k.binds[keys].fn = dispatcher end
   end }
+  k.universal_paste = function() end -- Omarchy's own (default/hypr/bindings/clipboard.lua)
+  if not opts.no_universal_paste then _G.o.universal_paste = k.universal_paste end
   package.loaded["omadows_keys"] = nil
   k.keys = require("omadows_keys")
   return k
@@ -198,6 +200,10 @@ expect("keys: Ctrl+Shift+Esc is btop", disp(k, "CTRL + SHIFT + ESCAPE").tui == "
 expect("keys: Alt+F4 closes", disp(k, "ALT + F4") ~= nil)
 expect("keys: displaced layout cycle kept on Super+Shift+L", disp(k, "SUPER + SHIFT + L") == "omarchy-hyprland-workspace-layout-toggle")
 expect("keys: displaced input language kept on Super+Alt+I", disp(k, "SUPER + ALT + I") == "omarchy-input-method cycle")
+expect("keys: universal paste moved to Super+Alt+V, as Omarchy had it",
+  disp(k, "SUPER + ALT + V") == k.universal_paste and k.binds["SUPER + ALT + V"].description == "Universal paste")
+expect("keys: the maps web app moved to Super+Alt+Shift+S, as Omarchy had it", disp(k, "SUPER + ALT + SHIFT + S").webapp == "https://maps.google.com/"
+  and disp(k, "SUPER + ALT + SHIFT + S").focus == true and k.binds["SUPER + ALT + SHIFT + S"].description == "Google Maps")
 expect("keys: no StartBar, Super+D left to Omarchy", disp(k, "SUPER + D") == nil and disp(k, "SUPER + ALT + D") == nil)
 expect("keys: no StartBar, no Super tap", disp(k, "SUPER + Super_L") == nil and disp(k, "SUPER + Super_R") == nil)
 expect("super tap: no StartBar, no key listener", #k.subs == 0)
@@ -428,6 +434,30 @@ expect("keys: the Super tap is still there (the user's file does not name it)", 
 expect("keys: ... and nothing is unbound for it", not (function() for _, u in ipairs(k.unbinds) do if u == "SUPER + D" then return true end end end)())
 expect("keys: a commented-out chord is not the user's", disp(k, "SUPER + L") == "omarchy-system-lock")
 expect("keys: the rest still apply", disp(k, "SUPER + E") ~= nil)
+
+-- the other two moved keys: the user's own bind on the original key, or on the new key, keeps them off
+for _, case in ipairs({
+  { "SUPER + V", "SUPER + ALT + V", 'o.bind("super+v", "Mine", "x")\n' },
+  { "SUPER + SHIFT + S", "SUPER + ALT + SHIFT + S", 'o.bind("SUPER+SHIFT+S", "Mine", "x")\n' },
+}) do
+  write("hypr/bindings.lua", case[3])
+  k = keys_world(); run(k)
+  expect("keys: your own " .. case[1] .. " is left alone, and what it displaced is not moved to " .. case[2], disp(k, case[1]) == nil and disp(k, case[2]) == nil)
+  write("hypr/bindings.lua", 'o.bind("' .. case[2] .. '", "Mine", "x")\n')
+  k = keys_world(); run(k)
+  expect("keys: your own " .. case[2] .. " stays yours, the original key is still taken", disp(k, case[2]) == nil and disp(k, case[1]) ~= nil)
+  write("hypr/bindings.lua", '-- o.bind("' .. case[2] .. '", "Mine", "x")\n')
+  k = keys_world(); run(k)
+  expect("keys: a commented-out " .. case[2] .. " does not count", disp(k, case[2]) ~= nil)
+end
+write("omadows/no-keys", "")
+write("hypr/bindings.lua", "")
+k = keys_world(); run(k)
+expect("keys: keys off, neither moved key is bound", disp(k, "SUPER + ALT + V") == nil and disp(k, "SUPER + ALT + SHIFT + S") == nil)
+remove("omadows"); remove("hypr")
+k = keys_world({ no_universal_paste = true }); run(k)
+expect("keys: an Omarchy without universal paste has none to move; Super+V is still taken",
+  disp(k, "SUPER + ALT + V") == nil and disp(k, "SUPER + V") ~= nil and disp(k, "SUPER + ALT + SHIFT + S") ~= nil)
 
 -- comments are not binds: only code names a key (issue #2: a commented template line kept Omarchy's maps web app)
 local function bound_with(text, keys)

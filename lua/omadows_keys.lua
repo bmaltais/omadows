@@ -10,7 +10,7 @@
 --   Super+L             Lock                       (replaces cycling the workspace layout)
 --   Super+I             Omarchy settings menu      (replaces switching input language)
 --   Super+V             Clipboard history          (replaces Omarchy's universal paste)
---   Super+Shift+S       Region screenshot          (replaces Omarchy's maps web app)
+--   Super+Shift+S       Region screenshot          (replaces Omarchy's Google Maps web app)
 --   Ctrl+Shift+Esc      Task manager (btop)        (new)
 --   Alt+F4              Close window               (new)
 --   Alt+Tab             Window switcher            (replaces cycling focus; needs the omadows-switcher plugin)
@@ -19,7 +19,8 @@
 --
 -- The displaced actions get a key of their own: cycling the workspace layout moves to Super+Shift+L
 -- (Super+Alt+L still goes back), input language to Super+Alt+I (Super+Shift+I still goes back),
--- agent dialogue to Super+Alt+D, and next / previous workspace (Super+Tab, while the Task View has it) to Super+Ctrl+Right / Left
+-- agent dialogue to Super+Alt+D, universal paste to Super+Alt+V, the Google Maps web app to Super+Alt+Shift+S,
+-- and next / previous workspace (Super+Tab, while the Task View has it) to Super+Ctrl+Right / Left
 -- (Super+Shift+Tab still goes back as before). A key that your own ~/.config/hypr/bindings.lua binds is left to you (a commented-out line does not count).
 
 local M = {}
@@ -382,8 +383,12 @@ function M.apply()
   take("SUPER + E", "Files", { omarchy = "files" })
   take("ALT + F4", "Close window", hl.dsp.window.close())
   take("CTRL + SHIFT + ESCAPE", "Task manager", { tui = "btop", focus = true })
-  take("SUPER + SHIFT + S", "Screenshot (region)", "omarchy-capture-screenshot region")
-  take("SUPER + V", "Clipboard history", { panel = "omarchy.clipboard" })
+  take("SUPER + SHIFT + S", "Screenshot (region)", "omarchy-capture-screenshot region", {
+    { "SUPER + ALT + SHIFT + S", "Google Maps", { webapp = "https://maps.google.com/", focus = true } },
+  })
+  -- Omarchy's universal paste is `o.universal_paste` (default/hypr/bindings/clipboard.lua); an Omarchy without it has none to move.
+  take("SUPER + V", "Clipboard history", { panel = "omarchy.clipboard" },
+    o.universal_paste and { { "SUPER + ALT + V", "Universal paste", o.universal_paste } } or nil)
   take("SUPER + I", "Omarchy settings", { menu = "setup" }, {
     { "SUPER + ALT + I", "Switch input language", "omarchy-input-method cycle" },
   })

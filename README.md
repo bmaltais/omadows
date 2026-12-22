@@ -65,8 +65,8 @@ no Windows keys, with the colours only.
 | Super+D | Show desktop (needs [StartBar](https://github.com/bmaltais/StartBar); otherwise the key is left as Omarchy has it) | Agent dialogue, moved to Super+Alt+D |
 | Super+L | Lock the screen | Cycle workspace layout, moved to Super+Shift+L (Super+Alt+L still goes back) |
 | Super+I | Omarchy's settings menu | Switch input language, moved to Super+Alt+I (Super+Shift+I still goes back) |
-| Super+V | Clipboard history | Universal paste (Ctrl+V pastes as in Windows) |
-| Super+Shift+S | Region screenshot, copied and saved | Google Maps web app |
+| Super+V | Clipboard history | Universal paste, moved to Super+Alt+V |
+| Super+Shift+S | Region screenshot, copied and saved | Google Maps web app, moved to Super+Alt+Shift+S |
 | Ctrl+Shift+Esc | Task manager (btop in a terminal) | (free) |
 | Alt+F4 | Close the window | (free) |
 | Alt+Tab / Alt+Shift+Tab | Window switcher (needs `--switcher`; see [Alt+Tab](#alttab)) | Focus the next / previous window, with nothing on screen |
@@ -76,7 +76,7 @@ no Windows keys, with the colours only.
 | Super+Down | Restore a maximized floating window, else minimize it | Move focus |
 
 Tiled windows keep Omarchy's focus keys on the arrows. Omarchy's own Super+Q and Super+W still close.
-A key that your own `~/.config/hypr/bindings.lua` already binds is left to you: omadows skips it (a commented-out line is not a bind). To keep
+The third column says where a displaced action went ("moved to"). A key that your own `~/.config/hypr/bindings.lua` already binds is left to you: omadows skips it, and does not move what it displaced (a commented-out line is not a bind). To keep
 Omarchy's keys altogether, make an empty file:
 
 ```bash
