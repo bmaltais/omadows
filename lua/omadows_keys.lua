@@ -5,6 +5,7 @@
 -- Skip all of it with an empty file ~/.config/omadows/no-keys.
 --
 --   Super+E             Files                      (new)
+--   Super (tap)         Start menu                 (new; needs StartBar)
 --   Super+D             Show desktop               (replaces Omarchy's agent dialogue; needs StartBar)
 --   Super+L             Lock                       (replaces cycling the workspace layout)
 --   Super+I             Omarchy settings menu      (replaces switching input language)
@@ -99,10 +100,10 @@ local function squash(text) return (text:upper():gsub("%s+", "")) end
 
 -- Takes a key for itself, unless the user's own bindings.lua names it: that file loads later and wins.
 -- Omarchy's default on the key (if any) goes first, and `moved` gives the actions it displaced a new key.
-local function take(keys, description, dispatcher, moved)
+local function take(keys, description, dispatcher, moved, options)
   if M.user_binds:find(squash('"' .. keys .. '"'), 1, true) then return end
   hl.unbind(keys)
-  o.bind(keys, description, dispatcher)
+  o.bind(keys, description, dispatcher, options)
   for _, move in ipairs(moved or {}) do
     o.bind(move[1], move[2], move[3])
   end
@@ -130,6 +131,16 @@ function M.apply()
     take("SUPER + D", "Show desktop", "omarchy-shell io.github.bmaltais.startbar showDesktop", {
       { "SUPER + ALT + D", "Agent dialogue", "omarchy-voice toggle" },
     })
+    -- A tap of Super opens StartBar's Start menu, as in Windows. It is the release of the Super key itself,
+    -- which Hyprland skips once another key or a mouse button was released during the hold (Omarchy's
+    -- bind_hold relies on the same), so Super+E, Super+drag and the like never open it. It does not consume
+    -- the release: apps still see the key come up. A Super_L / Super_R in your own bindings.lua is yours.
+    for _, key in ipairs({ "Super_L", "Super_R" }) do
+      if not M.user_binds:find(squash(key), 1, true) then
+        take("SUPER + " .. key, "Start menu", "omarchy-shell io.github.bmaltais.startbar startMenu", nil,
+          { release = true, transparent = true, non_consuming = true })
+      end
+    end
   end
 
   take("SUPER + LEFT", "Snap left", arrow("l"))

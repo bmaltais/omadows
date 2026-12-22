@@ -158,8 +158,8 @@ local function keys_world(opts)
       },
     },
   }
-  _G.o = { bind = function(keys, description, dispatcher)
-    k.binds[keys] = { description = description, dispatcher = dispatcher }
+  _G.o = { bind = function(keys, description, dispatcher, options)
+    k.binds[keys] = { description = description, dispatcher = dispatcher, options = options }
     if type(dispatcher) == "function" then k.binds[keys].fn = dispatcher end
   end }
   package.loaded["omadows_keys"] = nil
@@ -182,6 +182,7 @@ expect("keys: Alt+F4 closes", disp(k, "ALT + F4") ~= nil)
 expect("keys: displaced layout cycle kept on Super+Shift+L", disp(k, "SUPER + SHIFT + L") == "omarchy-hyprland-workspace-layout-toggle")
 expect("keys: displaced input language kept on Super+Alt+I", disp(k, "SUPER + ALT + I") == "omarchy-input-method cycle")
 expect("keys: no StartBar, Super+D left to Omarchy", disp(k, "SUPER + D") == nil and disp(k, "SUPER + ALT + D") == nil)
+expect("keys: no StartBar, no Super tap", disp(k, "SUPER + Super_L") == nil and disp(k, "SUPER + Super_R") == nil)
 local unbound = {}
 for _, u in ipairs(k.unbinds) do unbound[u] = true end
 for _, chord in ipairs({ "SUPER + E", "SUPER + L", "SUPER + I", "SUPER + V", "SUPER + SHIFT + S", "ALT + F4", "SUPER + LEFT", "SUPER + DOWN" }) do
@@ -193,14 +194,27 @@ write("omarchy/plugins/io.github.bmaltais.startbar/manifest.json", "{}")
 k = keys_world(); run(k)
 expect("keys: Super+D is StartBar's show desktop", disp(k, "SUPER + D") == "omarchy-shell io.github.bmaltais.startbar showDesktop")
 expect("keys: agent dialogue moved to Super+Alt+D", disp(k, "SUPER + ALT + D") == "omarchy-voice toggle")
+for _, key in ipairs({ "SUPER + Super_L", "SUPER + Super_R" }) do
+  local tap = k.binds[key]
+  expect("keys: " .. key .. " opens the Start menu", tap and tap.dispatcher == "omarchy-shell io.github.bmaltais.startbar startMenu")
+  expect("keys: " .. key .. " is a release bind that is transparent and does not consume", tap and tap.options.release == true
+    and tap.options.transparent == true and tap.options.non_consuming == true and tap.options.ignore_mods == nil)
+end
 
 -- a key the user binds in bindings.lua is theirs, and what it displaced is not moved either
 write("hypr/bindings.lua", 'o.bind("super + d", "Show desktop", "x")\n-- o.bind("SUPER+L", ...)\n')
 k = keys_world(); run(k)
 expect("keys: the user's Super+D is left alone", disp(k, "SUPER + D") == nil and disp(k, "SUPER + ALT + D") == nil)
+expect("keys: the Super tap is still there (the user's file does not name it)", disp(k, "SUPER + Super_L") ~= nil)
 expect("keys: ... and nothing is unbound for it", not (function() for _, u in ipairs(k.unbinds) do if u == "SUPER + D" then return true end end end)())
 expect("keys: a commented-out chord still counts as the user's (cheap rule)", disp(k, "SUPER + L") == nil)
 expect("keys: the rest still apply", disp(k, "SUPER + E") ~= nil)
+
+-- the user's own Super tap is theirs
+write("hypr/bindings.lua", 'o.bind("SUPER + Super_L", "Menu", "x")\n')
+k = keys_world(); run(k)
+expect("keys: the user's Super_L bind is left alone, Super_R still ours", disp(k, "SUPER + Super_L") == nil and disp(k, "SUPER + Super_R") ~= nil)
+write("hypr/bindings.lua", 'o.bind("SUPER + D", "Show desktop", "x")\n')
 
 -- the opt-out file
 write("omadows/no-keys", "")

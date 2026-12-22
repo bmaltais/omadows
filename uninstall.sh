@@ -47,6 +47,9 @@ if [[ -f $state/previous-layout ]]; then
   fi
 fi
 
+# StartBar's settings (install.sh --taskbar): each key back to what it was, where it is still the preset's.
+"$here/taskbar/omadows-taskbar" restore || echo "uninstall: could not put StartBar's settings back; see above." >&2
+
 # The look inside apps (install.sh --appearance): your values back where they are still ours, then the
 # hook, the GTK theme, icons, cursor and font go. A hook that is not ours stays.
 hook=$HOME/.config/omarchy/hooks/theme-set.d/omadows-appearance

@@ -6,16 +6,21 @@
 # --appearance also gives apps the look inside: a Fluent GTK theme, Win11 icons, a Fluent cursor and the Selawik
 # font, fetched from GitHub at pinned, checksummed versions into ~/.local/share. It is applied while an Omadows
 # theme is active, and your own values come back when you leave it or run uninstall.sh.
+# --taskbar sets up StartBar like the Windows 11 taskbar (centred icons, clock, snap layouts, grouped windows,
+# 85% opacity, bottom edge) by setting eight keys of its entry in ~/.config/omarchy/shell.json; it never
+# creates the file or the entry. Each earlier value is recorded and uninstall.sh puts it back.
 # (OMADOWS_ASSETS_CONF points at another pins file; the tests use it.)
 set -eu
 
 floating=0
 appearance=0
+taskbar=0
 for arg in "$@"; do
   case $arg in
     --floating) floating=1 ;;
     --appearance) appearance=1 ;;
-    *) echo "usage: install.sh [--floating] [--appearance]" >&2; exit 1 ;;
+    --taskbar) taskbar=1 ;;
+    *) echo "usage: install.sh [--floating] [--appearance] [--taskbar]" >&2; exit 1 ;;
   esac
 done
 
@@ -96,6 +101,13 @@ else
   echo "For Windows-style floating windows, run: ./install.sh --floating"
 fi
 
+if ((taskbar)); then
+  "$here/taskbar/omadows-taskbar" apply
+else
+  echo
+  echo "For StartBar set up like the Windows 11 taskbar, run: ./install.sh --taskbar"
+fi
+
 echo
 echo "Switch with one of:"
 for name in "${themes[@]}"; do
@@ -105,5 +117,6 @@ if [[ -n $active && -f $dest/$active/$marker ]]; then
   echo "$active is active: run 'omarchy theme set $active' again to load this update."
 fi
 echo
-echo "The theme also takes Super+E, D, L, I, V, Shift+S, Ctrl+Shift+Esc, Alt+F4 and the arrows."
+echo "The theme also takes Super+E, L, I, V, Shift+S, Ctrl+Shift+Esc, Alt+F4 and the arrows;"
+echo "with StartBar also Super+D (show desktop) and a tap of Super (Start menu)."
 echo "To keep Omarchy's own keys: mkdir -p ~/.config/omadows && touch ~/.config/omadows/no-keys"

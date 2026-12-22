@@ -41,7 +41,7 @@ for t in "$root"/themes/*/; do
 done
 
 # ---- no Microsoft assets or Segoe by name in what ships (README and CREDITS may say what is not used)
-if grep -rliE 'segoe' --exclude='*.jpg' "$root/lua" "$root/themes" "$root/install.sh" "$root/uninstall.sh" "$root/appearance" | grep -q .; then
+if grep -rliE 'segoe' --exclude='*.jpg' "$root/lua" "$root/themes" "$root/install.sh" "$root/uninstall.sh" "$root/appearance" "$root/taskbar" | grep -q .; then
   fail "Segoe is named in what ships"
 fi
 
@@ -84,10 +84,11 @@ grep -qE '^background-opacity = 0\.9[0-9]*$' "$root/themes/omadows/ghostty.conf"
 # ---- install / uninstall, in scratch homes
 "$root/tests/install.sh" || failed=1
 "$root/tests/appearance.sh" || failed=1
+"$root/tests/taskbar.sh" || failed=1
 
 # ---- shell scripts
 if command -v shellcheck >/dev/null; then
-  shellcheck "$root/install.sh" "$root/uninstall.sh" "$root/scripts/check" "$root/appearance/omadows-appearance" "$root"/tests/*.sh || failed=1
+  shellcheck "$root/install.sh" "$root/uninstall.sh" "$root/scripts/check" "$root/appearance/omadows-appearance" "$root/taskbar/omadows-taskbar" "$root"/tests/*.sh || failed=1
 fi
 
 ((failed == 0)) && echo "check: ok" || echo "check: FAILED"

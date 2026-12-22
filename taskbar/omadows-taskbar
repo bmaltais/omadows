@@ -1,0 +1,100 @@
+#!/bin/bash
+# StartBar set up like the Windows 11 taskbar (install.sh --taskbar), and put back (uninstall.sh).
+#   omadows-taskbar apply     set the preset keys in StartBar's entry of shell.json; record the earlier values once
+#   omadows-taskbar restore   put each recorded value back, where the key still has the preset's value
+# It edits only these keys of the entry whose id is io.github.bmaltais.startbar, in the plugins list of
+# ~/.config/omarchy/shell.json, and nothing else in the file. It never creates the file or the entry: with
+# either missing it says so and does nothing. Every write goes to a temporary file that then replaces shell.json.
+# Needs jq. Key names and types are the ones in StartBar's docs/SETTINGS.md and DockConfig.js.
+set -eu
+
+id=io.github.bmaltais.startbar
+config=$HOME/.config/omarchy/shell.json
+state=${XDG_STATE_HOME:-$HOME/.local/state}/omadows
+record=$state/taskbar.json
+preset='{
+  "alignment": "center",
+  "position": "bottom",
+  "autoHide": false,
+  "showClock": true,
+  "groupWindows": true,
+  "snapLayouts": true,
+  "startHoverOpen": false,
+  "opacity": 0.85
+}'
+
+say() { echo "taskbar: $*"; }
+
+# False, with a message, when there is nothing to edit.
+usable() {
+  command -v jq >/dev/null || { say "jq is needed; leaving StartBar alone." >&2; return 1; }
+  [[ -f $config ]] || { say "$config does not exist; leaving StartBar alone."; return 1; }
+  jq -e '.plugins | type == "array"' "$config" >/dev/null 2>&1 ||
+    { say "$config has no plugins list (or is not JSON); leaving StartBar alone."; return 1; }
+}
+
+# jq program text: the index of StartBar's entry, or null.
+# shellcheck disable=SC2016  # jq variables, not shell ones
+index='(.plugins | map(type == "object" and .id == $id) | index(true))'
+has_entry() { jq -e --arg id "$id" "$index != null" "$config" >/dev/null; }
+
+# Replaces shell.json (or what it links to) with the output of `jq ARGS... shell.json`, keeping its mode.
+rewrite() {
+  local real tmp
+  real=$(readlink -f "$config")
+  tmp=$(mktemp "$real.XXXXXX")
+  if jq "$@" "$real" >"$tmp" && jq -e . "$tmp" >/dev/null; then
+    chmod --reference="$real" "$tmp"
+    mv "$tmp" "$real"
+  else
+    rm -f "$tmp"
+    say "could not edit $config; left as it was." >&2
+    return 1
+  fi
+}
+
+apply() {
+  usable || exit 0
+  if ! has_entry; then
+    say "StartBar ($id) is not in $config; enable it first, then run this again. Leaving it alone."
+    exit 0
+  fi
+  # The first run records what the entry had; a second run must not record the preset as the original.
+  if [[ ! -f $record ]]; then
+    mkdir -p "$state"
+    jq --arg id "$id" --argjson p "$preset" "$index as \$i | .plugins[\$i] as \$e
+      | reduce (\$p | keys[]) as \$k ({}; .[\$k] = (\$e | if has(\$k) then {present: true, value: .[\$k]} else {present: false} end))" \
+      "$config" >"$record.tmp"
+    mv "$record.tmp" "$record"
+  fi
+  rewrite --arg id "$id" --argjson p "$preset" "$index as \$i | .plugins[\$i] += \$p"
+  say "StartBar set up like the Windows 11 taskbar: $(jq -r 'to_entries | map("\(.key)=\(.value)") | join(", ")' <<<"$preset")"
+}
+
+restore() {
+  [[ -f $record ]] || return 0
+  usable || return 0
+  if ! has_entry; then
+    say "StartBar is no longer in $config; nothing to put back."
+    rm -f "$record"
+    return 0
+  fi
+  # Keys the owner changed since are theirs: reported, not touched.
+  jq -r --arg id "$id" --argjson p "$preset" --slurpfile s "$record" "$index as \$i | .plugins[\$i] as \$e | \$s[0] as \$s
+    | \$p | keys[] as \$k
+    | select(((\$e | has(\$k)) and \$e[\$k] == \$p[\$k]) | not)
+    | select((\$s[\$k] | if .present then (\$e | has(\$k) and .[\$k] == \$s[\$k].value) else (\$e | has(\$k) | not) end) | not)
+    | \"left \\(\$k) alone: it is now \\(\$e | if has(\$k) then .[\$k] | tojson else \"unset\" end), not the value omadows set\"" \
+    "$config" | while read -r line; do say "$line"; done
+  rewrite --arg id "$id" --argjson p "$preset" --slurpfile s "$record" "$index as \$i | \$s[0] as \$s
+    | .plugins[\$i] |= (reduce (\$p | keys[]) as \$k (.;
+        if has(\$k) and .[\$k] == \$p[\$k] then (if \$s[\$k].present then .[\$k] = \$s[\$k].value else del(.[\$k]) end) else . end))"
+  rm -f "$record"
+  say "StartBar settings put back"
+}
+
+case ${1:-} in
+  apply) apply ;;
+  restore) restore ;;
+  *) echo "usage: omadows-taskbar apply|restore" >&2; exit 1 ;;
+esac

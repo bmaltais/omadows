@@ -1,0 +1,133 @@
+#!/bin/bash
+# install.sh --taskbar and uninstall.sh against a scratch home with a fixture shell.json shaped like a real one
+# (StartBar's pins, workspace sections, focus-follows-mouse, other plugins). Nothing outside a temporary
+# folder is read or written. Prints a FAIL line per problem; exits 1 on any. scripts/check runs it.
+set -u
+
+root=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
+scratch=$(mktemp -d)
+trap 'rm -rf "$scratch"' EXIT
+failed=0
+fail() { echo "FAIL: $*"; failed=1; }
+
+id=io.github.bmaltais.startbar
+keys='["alignment","position","autoHide","showClock","groupWindows","snapLayouts","startHoverOpen","opacity"]'
+
+new_home() { # new_home NAME [FIXTURE-JSON]: sets home, cfg (shell.json), state
+  home=$scratch/$1
+  cfg=$home/.config/omarchy/shell.json
+  state=$home/.local/state/omadows
+  mkdir -p "$home/.config/omarchy" "$home/.local/state/omarchy/current"
+  if [[ -n ${2:-} ]]; then jq . <<<"$2" >"$cfg"; chmod 600 "$cfg"; fi
+}
+run() { env -i PATH=/usr/bin HOME="$home" LANG=C.UTF-8 "$@"; }
+entry() { jq -c --arg id "$id" '.plugins[] | select(.id == $id)' "$cfg"; }
+entry_has() { jq -e --arg id "$id" --arg k "$1" '.plugins[] | select(.id == $id) | has($k)' "$cfg" >/dev/null; }
+entry_get() { jq -c --arg id "$id" --arg k "$1" '.plugins[] | select(.id == $id) | .[$k]' "$cfg"; }
+# The file without StartBar's preset keys: what --taskbar must leave exactly as it was.
+rest() { jq -S --arg id "$id" --argjson k "$keys" '(.plugins[] | select(.id == $id)) |= del(.[$k[]])' "$cfg"; }
+
+fixture='{
+  "bar": {"background": "glassy", "layout": {"left": [{"id": "omarchy.menu"}, {"id": "omarchy.workspaces"}]}},
+  "disabledPlugins": ["omarchy.dock"],
+  "idle": {"lock": 300},
+  "plugins": [
+    {"id": "io.github.bmaltais.drift", "alignment": "right", "opacity": 0.3},
+    {"id": "io.github.bmaltais.startbar", "pins": ["microsoft-edge"], "recentApps": ["folio", "gcr-viewer"],
+     "workspaceSections": true, "workspacePins": {"1": ["com.mitchellh.ghostty"], "131": ["grok-bot"]},
+     "showWorkspaceBadge": true, "alignment": "left", "previewWarpPointer": false, "focusFollowsMouse": true,
+     "raiseOnFocus": false},
+    {"id": "io.github.itsthecsguy.makase"}
+  ],
+  "version": 1
+}'
+
+# ---- no shell.json: nothing is created, the install goes on
+new_home missing
+run "$root/install.sh" --taskbar >"$scratch/out" 2>&1 || fail "no shell.json: install failed"
+[[ ! -e $cfg ]] || fail "no shell.json: created the file"
+grep -q 'does not exist' "$scratch/out" || fail "no shell.json: no message"
+[[ ! -e $state/taskbar.json ]] || fail "no shell.json: recorded something"
+run "$root/uninstall.sh" >/dev/null 2>&1 || fail "no shell.json: uninstall failed"
+
+# ---- shell.json without StartBar's entry, and one that is not JSON: byte for byte as it was
+new_home noentry "$(jq 'del(.plugins[1])' <<<"$fixture")"
+cp "$cfg" "$scratch/before"
+run "$root/install.sh" --taskbar >"$scratch/out" 2>&1 || fail "no entry: install failed"
+cmp -s "$cfg" "$scratch/before" || fail "no entry: shell.json changed"
+grep -q 'is not in' "$scratch/out" || fail "no entry: no message"
+[[ ! -e $state/taskbar.json ]] || fail "no entry: recorded something"
+echo 'not json {' >"$cfg"; cp "$cfg" "$scratch/before"
+run "$root/install.sh" --taskbar >/dev/null 2>&1 || fail "bad json: install failed"
+cmp -s "$cfg" "$scratch/before" || fail "bad json: shell.json changed"
+
+# ---- the preset, once and twice
+new_home a "$fixture"
+cp "$cfg" "$scratch/original"
+run "$root/install.sh" >/dev/null 2>&1 || fail "install without --taskbar failed"
+cmp -s "$cfg" "$scratch/original" || fail "install without --taskbar: touched shell.json"
+[[ ! -e $state/taskbar.json ]] || fail "install without --taskbar: recorded something"
+run "$root/install.sh" --taskbar >/dev/null 2>&1 || fail "--taskbar failed"
+want='{"alignment":"center","position":"bottom","autoHide":false,"showClock":true,"groupWindows":true,"snapLayouts":true,"startHoverOpen":false,"opacity":0.85}'
+[[ $(entry | jq -cS --argjson want "$want" 'with_entries(select(.key as $k | $want | has($k)))') == $(jq -cS . <<<"$want") ]] ||
+  fail "--taskbar: the preset keys do not have the preset values"
+[[ $(entry_get opacity) == 0.85 && $(entry_get showClock) == true && $(entry_get alignment) == '"center"' ]] || fail "--taskbar: value or type wrong"
+# nothing else changed: the file without the preset keys equals the original without them
+diff <(jq -S --arg id "$id" --argjson k "$keys" '(.plugins[] | select(.id == $id)) |= del(.[$k[]])' "$scratch/original") <(rest) >/dev/null ||
+  fail "--taskbar: changed something besides the preset keys"
+for k in pins recentApps workspaceSections workspacePins showWorkspaceBadge previewWarpPointer focusFollowsMouse raiseOnFocus; do
+  entry_has "$k" || fail "--taskbar: lost StartBar's $k"
+done
+[[ $(stat -c %a "$cfg") == 600 ]] || fail "--taskbar: changed the file's mode"
+[[ -z $(find "$home/.config/omarchy" -maxdepth 1 -name 'shell.json.*') ]] || fail "--taskbar: left a temporary file"
+[[ $(jq -c '.alignment' "$state/taskbar.json") == '{"present":true,"value":"left"}' ]] || fail "--taskbar: earlier alignment not recorded"
+[[ $(jq -c '.showClock' "$state/taskbar.json") == '{"present":false}' ]] || fail "--taskbar: an absent key not recorded as absent"
+cp "$state/taskbar.json" "$scratch/record"; cp "$cfg" "$scratch/once"
+run "$root/install.sh" --taskbar >/dev/null 2>&1 || fail "--taskbar again failed"
+cmp -s "$state/taskbar.json" "$scratch/record" || fail "--taskbar twice: recorded the preset as the original"
+cmp -s "$cfg" "$scratch/once" || fail "--taskbar twice: shell.json differs"
+
+# ---- uninstall puts everything back, to the byte
+run "$root/uninstall.sh" >/dev/null 2>&1 || fail "uninstall after --taskbar failed"
+cmp -s "$cfg" "$scratch/original" || { fail "uninstall: shell.json is not as it was"; diff "$scratch/original" "$cfg"; }
+[[ ! -e $state ]] || fail "uninstall: left its state"
+run "$root/uninstall.sh" >/dev/null 2>&1 || fail "uninstall twice failed"
+cmp -s "$cfg" "$scratch/original" || fail "uninstall twice: shell.json changed"
+
+# ---- a key the owner changed since is left alone and reported; earlier values that are preset values too survive
+new_home b "$(jq --arg id "$id" '(.plugins[] | select(.id == $id)) += {opacity: 0.9, showClock: false, snapLayouts: true}' <<<"$fixture")"
+cp "$cfg" "$scratch/original"
+run "$root/install.sh" --taskbar >/dev/null 2>&1
+jq --arg id "$id" '(.plugins[] | select(.id == $id)) |= (.opacity = 0.6 | .autoHide = true | .newKey = 1)' "$cfg" >"$cfg.new" && mv "$cfg.new" "$cfg"
+run "$root/uninstall.sh" >"$scratch/out" 2>&1 || fail "uninstall (changed since) failed"
+[[ $(entry_get opacity) == 0.6 ]] || fail "changed since: overwrote the owner's opacity"
+[[ $(entry_get autoHide) == true ]] || fail "changed since: overwrote the owner's autoHide"
+[[ $(entry_get showClock) == false ]] || fail "changed since: showClock not restored to its earlier false"
+[[ $(entry_get newKey) == 1 ]] || fail "changed since: lost a key the owner added"
+[[ $(entry_get alignment) == '"left"' ]] || fail "changed since: alignment not restored"
+for k in position groupWindows startHoverOpen; do entry_has "$k" && fail "changed since: $k should be absent again"; done
+[[ $(entry_get snapLayouts) == true ]] || fail "changed since: snapLayouts was true before and should be again"
+grep -q 'left opacity alone' "$scratch/out" || fail "changed since: opacity not reported"
+grep -q 'left autoHide alone' "$scratch/out" || fail "changed since: autoHide not reported"
+[[ ! -e $state ]] || fail "changed since: left its state"
+
+# ---- shell.json is a symlink: the link stays, its target is edited
+new_home c
+mkdir -p "$home/elsewhere"
+jq . <<<"$fixture" >"$home/elsewhere/shell.json"
+ln -s "$home/elsewhere/shell.json" "$cfg"
+run "$root/install.sh" --taskbar >/dev/null 2>&1
+[[ -L $cfg ]] || fail "symlink: replaced the link"
+[[ $(jq -r --arg id "$id" '.plugins[] | select(.id == $id) | .alignment' "$home/elsewhere/shell.json") == center ]] || fail "symlink: target not edited"
+
+# ---- StartBar's entry gone before uninstall: nothing to put back, state removed
+new_home d "$fixture"
+run "$root/install.sh" --taskbar >/dev/null 2>&1
+jq 'del(.plugins[1])' "$cfg" >"$cfg.new" && mv "$cfg.new" "$cfg"
+cp "$cfg" "$scratch/before"
+run "$root/uninstall.sh" >/dev/null 2>&1 || fail "entry gone: uninstall failed"
+cmp -s "$cfg" "$scratch/before" || fail "entry gone: shell.json changed"
+[[ ! -e $state ]] || fail "entry gone: left its state"
+
+((failed == 0)) && echo "taskbar tests: ok"
+exit "$failed"
