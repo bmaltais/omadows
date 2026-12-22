@@ -221,6 +221,9 @@ echo other >"$home/.local/state/omarchy/current/theme.name"
 { run --remove windows-two >/dev/null 2>&1 && [[ ! -e $themes/windows-two ]]; } || fail "--remove windows-two (the full name) did not work"
 [[ -d $themes/two || ! -e $themes/two ]] || fail "--remove touched a source"
 run --remove ../x >/dev/null 2>&1 && fail "--remove accepted a path"
+# --remove names the folder the way dress does: "Frost Night" was dressed as windows-frost-night when the folder is lowercased
+mk frost-night "#1e222a" "#abb2bf" "#61afef"
+run "Frost Night" >/dev/null 2>&1 && run --remove "Frost Night" >/dev/null 2>&1 && [[ ! -e $themes/windows-frost-night ]] || fail "--remove \"Frost Night\" did not remove windows-frost-night"
 run >/dev/null 2>&1 && fail "no arguments were accepted"
 
 # ---- --list: the text is unchanged, and --json gives the same facts as records (names with spaces and a +, kept exact)
@@ -324,12 +327,21 @@ grep -q 'mode = "dark"' "$themes/windows-loose/colors.toml" || fail "mode \"Ligh
 new_home h
 mk dusk "#1e222a" "#abb2bf" "#61afef"
 mkdir -p "$themes/.windows-dusk.ab3_x9kq" "$themes/.windows-other.old.77" "$themes/.windows-fresh.abc"
+# only a folder holding our marker (a regular file) is ours: a crashed stage and a rollback folder have it
+touch "$themes/.windows-dusk.ab3_x9kq/.omadows" "$themes/.windows-other.old.77/.omadows"
 mkdir -p "$themes/.windows-mine.notours"; touch -d "2 hours ago" "$themes/.windows-mine.notours"
+# a hidden folder of the user's whose name looks like a stage name (8 characters after the dot), with no marker, or a symlinked one
+mkdir -p "$themes/.windows-sonoma.20241231" "$themes/.windows-linked.abcd1234"
+echo mine >"$themes/.windows-sonoma.20241231/notes.txt"
+ln -s /etc/hostname "$themes/.windows-linked.abcd1234/.omadows"
+touch -d '2 days ago' "$themes/.windows-sonoma.20241231" "$themes/.windows-linked.abcd1234"
 touch -d '2 hours ago' "$themes/.windows-dusk.ab3_x9kq" "$themes/.windows-other.old.77"
 run dusk >/dev/null 2>&1 || fail "dress with leftovers failed"
 { [[ ! -e $themes/.windows-dusk.ab3_x9kq && ! -e $themes/.windows-other.old.77 ]]; } || fail "a stale temporary folder was left"
 [[ -d $themes/.windows-fresh.abc ]] || fail "a fresh temporary folder (maybe a run in progress) was removed"
 [[ -d $themes/.windows-mine.notours ]] || fail "a user dot-folder was removed"; rm -rf "$themes/.windows-mine.notours"
+{ [[ -f $themes/.windows-sonoma.20241231/notes.txt ]] && [[ -d $themes/.windows-linked.abcd1234 ]]; } || fail "a user's hidden folder with a stage-like name (no marker, or a symlinked one) was swept"
+rm -rf "$themes/.windows-sonoma.20241231" "$themes/.windows-linked.abcd1234"
 run --list | grep -q 'fresh' && fail "list: a temporary folder is listed as a dressed theme"
 
 # ---- the Lua modules of a dressed theme: flagged when old, refreshed on request (install.sh does)
