@@ -1,6 +1,6 @@
 #!/bin/bash
 # ./dress in scratch homes, on fixture themes the test writes itself, with stub `omarchy` commands that fail the test if they
-# are called: nothing outside a temporary folder is read or written, and Omarchy itself is never run (only its template
+# are called (the --install tests use a recording stub of their own): nothing outside a temporary folder is read or written, and Omarchy itself is never run (only its template
 # renderer, to compare the terminal files). Prints a FAIL line per problem; exits 1 on any. scripts/check runs it.
 # The colour rules themselves are tested by tests/dress_test.py.
 set -u
@@ -301,6 +301,139 @@ for m in omadows.lua omadows_keys.lua omadows_switcher.lua; do cmp -s "$root/lua
 grep -q 'omadows_keys.lua brought up to date' "$scratch/out" || fail "--refresh-modules: not reported"
 run --refresh-modules | grep -q 'every dressed theme has the current modules' || fail "--refresh-modules twice: nothing to do not said"
 [[ $(info accent) == "-" ]] && [[ -f $themes/windows-dusk/colors.toml ]] || fail "--refresh-modules touched more than the modules"
+
+# ---- --install URL: a stub `omarchy` that installs the way omarchy-theme-install names the folder (same bash rule), and records argv
+mkdir -p "$scratch/bin2"
+cat >"$scratch/bin2/omarchy" <<'STUB'
+#!/bin/bash
+echo "omarchy $*" >>"$HOME/omarchy-calls"
+if [[ "$1 $2" == "theme install" ]]; then
+  [[ -n ${STUB_FAIL:-} ]] && exit 1
+  [[ -n ${STUB_NOFOLDER:-} ]] && exit 0
+  REPO_PATH="$3"
+  [[ $REPO_PATH != *"://"* && $REPO_PATH == *:* && ${REPO_PATH%%:*} != */* ]] && REPO_PATH="${REPO_PATH#*:}"
+  name=$(basename -- "$REPO_PATH" .git | sed -E 's/^omarchy-//; s/-theme$//' | tr '[:upper:]' '[:lower:]')
+  mkdir -p "$HOME/.config/omarchy/themes/$name"
+  printf 'background = "#1e222a"\nforeground = "#abb2bf"\naccent = "#61afef"\nred = "#e06c75"\nyellow = "#e5c07b"\ngreen = "#98c379"\ncyan = "#56b6c2"\nblue = "#61afef"\nmagenta = "#c678dd"\n' >"$HOME/.config/omarchy/themes/$name/colors.toml"
+  echo "$name" >"$HOME/.local/state/omarchy/current/theme.name" # omarchy theme install sets the theme it installs
+fi
+exit 0
+STUB
+chmod +x "$scratch/bin2/omarchy"
+runi() { env -i PATH="$scratch/bin2:/usr/bin" HOME="$home" OMARCHY_PATH="$omarchy" OMARCHY_PACKAGED_THEMES_PATH="$scratch/none" SOURCE_DATE_EPOCH=1800000000 LANG=C.UTF-8 ${STUB_FAIL:+STUB_FAIL=1} ${STUB_NOFOLDER:+STUB_NOFOLDER=1} "$root/dress" "$@"; }
+active() { echo "$1" >"$home/.local/state/omarchy/current/theme.name"; }
+names() { find "$themes" -mindepth 1 -maxdepth 1 -printf '%f '; }
+calls() { cat "$home/omarchy-calls" 2>/dev/null; }
+# omarchy-theme-install's own naming rule, as bash
+omarchy_name() {
+  local r=$1
+  [[ $r != *"://"* && $r == *:* && ${r%%:*} != */* ]] && r=${r#*:}
+  basename -- "$r" .git | sed -E 's/^omarchy-//; s/-theme$//' | tr '[:upper:]' '[:lower:]'
+}
+
+# the name rule: the python one against the bash one, on URLs of each shape
+new_home j
+active windows-dusk
+for url in 'https://github.com/OldJobobo/omarchy-alpine-60-theme' 'https://github.com/erikrjohansson/omarchy-sleighride-theme.git' \
+  'git@github.com:user/Omarchy-Big-Blue-THEME.git' 'git@host:omarchy-plain-theme.git' 'https://example.com/a/b/Mixed_Case.git/' \
+  'https://example.com/x/omarchy-omarchy-x-theme-theme'; do
+  want=$(omarchy_name "$url")
+  rm -f "$home/omarchy-calls"
+  runi --install "$url" --no-switch >"$scratch/out" 2>&1 || fail "install $url: failed: $(cat "$scratch/out")"
+  [[ -d $themes/windows-$want && -d $themes/$want ]] || fail "install $url: expected the folders $want and windows-$want, got $(names)"
+  [[ $(calls | head -1) == "omarchy theme install $url" ]] || fail "install $url: omarchy was not called with the URL as one argument: $(calls)"
+done
+# (omarchy strips -theme before lowercasing, so an uppercase -THEME stays: the rule is mirrored, not fixed)
+for n in alpine-60 sleighride omarchy-big-blue-theme plain mixed_case omarchy-x-theme; do
+  [[ -d $themes/$n ]] || fail "install: the derived name $n is off: $(names)"
+done
+
+# a look that is on: dressed, then switched to the dressed theme, never the raw one
+new_home k
+active windows-dusk
+runi --install https://github.com/u/omarchy-frost-theme >"$scratch/out" 2>&1 || fail "install: failed: $(cat "$scratch/out")"
+[[ $(calls) == $'omarchy theme install https://github.com/u/omarchy-frost-theme\nomarchy theme set windows-frost' ]] || fail "install with the look on: wrong calls: $(calls)"
+grep -q 'Contrast on the Fluent surface' "$scratch/out" || fail "install: no contrast report"
+grep -q 'Switched to windows-frost' "$scratch/out" || fail "install: the switch is not reported"
+grep -q 'Not switched' "$scratch/out" && fail "install: said not switched after switching"
+[[ -f $themes/windows-frost/.dressed ]] || fail "install: not dressed"
+
+# the look is read before the install (which sets the raw theme and would hide it). Each way the look is on:
+for on in omadows omadows-light windows-anything; do
+  new_home l
+  active "$on"
+  runi --install https://github.com/u/omarchy-frost-theme >/dev/null 2>&1
+  [[ $(calls | tail -1) == "omarchy theme set windows-frost" ]] || fail "install with active '$on': no switch: $(calls)"
+done
+new_home l
+mkdir -p "$themes/marked" && touch "$themes/marked/.omadows"
+active marked
+runi --install https://github.com/u/omarchy-frost-theme >/dev/null 2>&1
+[[ $(calls | tail -1) == "omarchy theme set windows-frost" ]] || fail "install with a .omadows marker: no switch: $(calls)"
+
+# the look is off: dressed, not switched, the command is printed
+new_home m
+active alpine-60
+runi --install https://github.com/u/omarchy-frost-theme >"$scratch/out" 2>&1 || fail "install look off: failed"
+[[ $(calls | grep -c 'theme set') == 0 ]] || fail "install with the look off: switched: $(calls)"
+{ grep -q 'omarchy theme set windows-frost' "$scratch/out" && grep -q 'Not switched' "$scratch/out"; } || fail "install look off: the command is not printed"
+[[ -d $themes/windows-frost ]] || fail "install look off: not dressed"
+rm -f "$home/.local/state/omarchy/current/theme.name" "$home/omarchy-calls"
+runi --install https://github.com/u/omarchy-glass-theme >/dev/null 2>&1 || fail "install with no active theme name: failed"
+[[ $(calls | grep -c 'theme set') == 0 ]] || fail "install with no active theme name: switched"
+
+# --no-switch, even with the look on
+new_home n
+active windows-dusk
+runi --install https://github.com/u/omarchy-frost-theme --no-switch >"$scratch/out" 2>&1 || fail "--no-switch: failed"
+[[ $(calls | grep -c 'theme set') == 0 ]] || fail "--no-switch: switched"
+grep -q 'omarchy theme set windows-frost' "$scratch/out" || fail "--no-switch: the command is not printed"
+run dusk --no-switch >/dev/null 2>&1 && fail "--no-switch without --install was accepted"
+
+# already installed: not installed again (omarchy would delete and re-clone it), only dressed; --accent passes through
+new_home o
+active windows-dusk
+mk frost "#f3f3f3" "#202020" "#0067c0"
+echo mine >"$themes/frost/mine.txt"
+runi --install https://github.com/u/omarchy-frost-theme --accent '#E0457B' >"$scratch/out" 2>&1 || fail "install of an installed theme: failed: $(cat "$scratch/out")"
+[[ $(calls) == "omarchy theme set windows-frost" ]] || fail "install of an installed theme: reinstalled or wrong calls: $(calls)"
+[[ -f $themes/frost/mine.txt ]] || fail "install of an installed theme: the source was touched"
+{ grep -q 'already installed' "$scratch/out" && grep -q 'omarchy theme update' "$scratch/out"; } || fail "install of an installed theme: not said"
+grep -q '#e0457b' "$themes/windows-frost/.dressed" || fail "install: --accent did not reach the dressing"
+
+# a URL that is no argument: refused before anything runs
+new_home p
+for bad in '-oProxyCommand=x' '--upload-pack=x' '' 'https://example.com/..' 'https://example.com/.git' 'https://example.com/a b.git' \
+  'https://example.com/%24x.git' 'https://example.com/_x-theme.git'; do
+  rm -f "$home/omarchy-calls"
+  runi --install="$bad" >"$scratch/out" 2>&1 && fail "install: URL '$bad' was accepted"
+  [[ ! -e $home/omarchy-calls ]] || fail "install: URL '$bad' reached omarchy"
+done
+runi --install -evil >/dev/null 2>&1 && fail "install: '--install -evil' was accepted"
+runi --install https://github.com/u/omarchy-x-theme dusk >/dev/null 2>&1 && fail "install with a theme name was accepted"
+runi --install https://github.com/u/omarchy-x-theme --list >/dev/null 2>&1 && fail "install with --list was accepted"
+[[ ! -e $themes/x && ! -e $home/omarchy-calls ]] || fail "a refused call installed something"
+
+# the install fails: nothing else runs, non-zero
+new_home q
+active windows-dusk
+STUB_FAIL=1 runi --install https://github.com/u/omarchy-frost-theme >"$scratch/out" 2>&1 && fail "a failed install exited 0"
+[[ $(calls) == "omarchy theme install https://github.com/u/omarchy-frost-theme" ]] || fail "a failed install went on: $(calls)"
+[[ -z $(names) ]] || fail "a failed install left folders: $(names)"
+# the install exits 0 but leaves no folder of the name derived: refused, not dressed
+rm -f "$home/omarchy-calls"
+STUB_NOFOLDER=1 runi --install https://github.com/u/omarchy-frost-theme >"$scratch/out" 2>&1 && fail "an install with no folder exited 0"
+grep -q 'is not there' "$scratch/out" || fail "an install with no folder: no message"
+{ [[ -z $(names) ]] && [[ $(calls | grep -c 'theme set') == 0 ]]; } || fail "an install with no folder went on"
+
+# the install works, the dressing refuses: the theme stays installed raw, said so, non-zero, no switch
+new_home r
+active windows-dusk
+mkdir -p "$themes/broken"
+printf 'accent = \n' >"$themes/broken/colors.toml"
+runi --install https://github.com/u/omarchy-broken-theme >"$scratch/out" 2>&1 && fail "a failed dressing exited 0"
+grep -q 'stays installed raw' "$scratch/out" || fail "a failed dressing: not said that the theme stays installed"
+{ [[ -d $themes/broken ]] && [[ $(calls | grep -c 'theme set') == 0 ]]; } || fail "a failed dressing: switched, or the raw theme went"
 
 ((failed == 0)) && echo "dress: ok"
 exit "$failed"

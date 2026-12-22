@@ -6,6 +6,12 @@
                                  your colour instead of the theme's (through the same contrast rules) and is kept in .dressed:
                                  dressing again keeps it, `--accent theme` goes back to the theme's own. ./accent sets it for
                                  every dressed theme. --light and --dark are not kept: dressing again follows the theme's mode.
+  dress --install URL [--no-switch] [--light|--dark] [--accent #rrggbb|theme]
+                                 install a theme from a git URL with `omarchy theme install`, dress it as above, and switch
+                                 to windows-THEME when the Windows look is on now (else print the command; --no-switch
+                                 always prints it). A theme already installed is not installed again, only dressed (run
+                                 `omarchy theme update` for a newer source, then this again). Omarchy's own check of the URL
+                                 is the gate; a URL starting with `-` is refused before anything runs.
   dress --list                   the dressed themes, and whether their source changed or went away
   dress --remove THEME           delete windows-THEME (only a folder this command made, and never the active theme)
   dress --refresh-modules        copy the current omadows*.lua over the ones in the dressed themes (install.sh does)
@@ -21,7 +27,7 @@ What it writes, from a THEME in ~/.config/omarchy/themes or in Omarchy's own the
   hyprland.lua, foot.ini, ghostty.conf, the omadows*.lua modules, the .omadows marker and .dressed
   Nothing else of the source (no Lua, no shell.toml, no app files): they could fight the look.
 
-It never runs `omarchy theme set`; it prints the command. Re-running rewrites the folder whole (a temporary folder, then a
+Except with --install it never runs `omarchy`; it prints the command. Re-running rewrites the folder whole (a temporary folder, then a
 rename), so a failure leaves the old folder or none, never half of one. It touches only a folder holding a .dressed file.
 Names are taken as Omarchy does: a folder of exactly that name, else lowercased with spaces turned into hyphens.
 """
@@ -32,6 +38,7 @@ import os
 import re
 import shutil
 import stat
+import subprocess
 import sys
 import tempfile
 import time
@@ -54,6 +61,8 @@ MEDIA = {".jpg", ".jpeg", ".png", ".gif", ".bmp", ".webp", ".mp4", ".m4v", ".mov
 # Where a theme keeps wallpapers: stills in backgrounds/, their intro and loop clips beside them (omarchy-theme-bg-boot-intro).
 WALLPAPER_DIRS = ("backgrounds", "backgrounds/intros", "backgrounds/loops", "intros", "loops")
 NAME_OK = re.compile(r"^[A-Za-z0-9][A-Za-z0-9 ._+-]*$")
+# What omarchy-theme-install accepts as a theme name (and what it would hand to rm -rf and git clone).
+INSTALL_NAME_OK = re.compile(r"[a-z0-9_][a-z0-9._+-]*", re.ASCII)
 MAX_COLORS_TOML = 1 << 20
 # A crash can leave a temporary folder (.windows-X.*), which Omarchy's theme list shows; one this old is nobody's work in progress.
 STALE_SECONDS = 600
@@ -294,7 +303,7 @@ def make(name, force_mode, accent=KEEP):
     return Made(folder_name, source_dir, commit, adapted, plan, skipped, target, accent)
 
 
-def dress(name, force_mode, accent=KEEP):
+def dress(name, force_mode, accent=KEEP, hint=True):
     folder_name, source_dir, commit, adapted, plan, skipped, target, accent = make(name, force_mode, accent)
     palette = adapted.palette
     print(f"Dressed {folder_name} ({palette['mode']}) in the Windows 11 look: {target}")
@@ -314,9 +323,76 @@ def dress(name, force_mode, accent=KEEP):
         print(f"  skipped: {item}")
     if not any(p.startswith("backgrounds/") and p.count("/") == 1 for p, _ in plan):
         print("  no background found: Omarchy will draw one from the colours.")
-    print(f"Not switched. To use it: omarchy theme set {target.name}")
-    if ACTIVE_NAME.is_file() and ACTIVE_NAME.read_text().strip() == target.name:
-        print(f"{target.name} is the active theme: run that command again to load the new files.")
+    if hint:
+        print(f"Not switched. To use it: omarchy theme set {target.name}")
+        if ACTIVE_NAME.is_file() and ACTIVE_NAME.read_text().strip() == target.name:
+            print(f"{target.name} is the active theme: run that command again to load the new files.")
+    return target.name
+
+
+def theme_name_from_url(url):
+    """The folder `omarchy theme install URL` makes in THEMES: omarchy-theme-install's rule, mirrored.
+
+    The last path part of the URL (after the user@host: of an scp-style one), minus .git, minus a leading `omarchy-` and a
+    trailing `-theme`, lowercased. Refusal when that is no name omarchy or dress accepts, or when the URL is no argument we pass on.
+    """
+    if not url or url.startswith("-") or any(c in url for c in "\0\n\r"):
+        raise Refusal(f"{url!r} is not a theme URL (empty, or starting with `-`, or holding a line break). Nothing was run.")
+    path = url
+    if "://" not in path and ":" in path and "/" not in path.split(":", 1)[0]:
+        path = path.split(":", 1)[1]
+    base = path.rstrip("/").rsplit("/", 1)[-1]
+    if base.endswith(".git") and base != ".git":
+        base = base[:-4]
+    name = re.sub(r"-theme$", "", re.sub(r"^omarchy-", "", base)).lower()
+    if not INSTALL_NAME_OK.fullmatch(name):
+        raise Refusal(f"{url!r} does not give a usable theme name. Nothing was run.")
+    check_name(name)
+    return name
+
+
+def look_is_on():
+    """Whether the active theme is of the Windows look: windows-*, omadows, omadows-light, or a folder with the .omadows marker."""
+    try:
+        active = ACTIVE_NAME.read_text().strip()
+    except OSError:
+        return False
+    if not active:
+        return False
+    return active.startswith(PREFIX) or active in ("omadows", "omadows-light") or (THEMES / active / MARKER).is_file()
+
+
+def run_omarchy(*args):
+    """Run `omarchy ARGS` with the terminal as is (argv list, no shell); True when it exits 0."""
+    exe = shutil.which("omarchy")
+    if exe is None:
+        raise Refusal("`omarchy` is not on PATH.")
+    return subprocess.run([exe, *args], check=False).returncode == 0
+
+
+def install(url, force_mode, accent, no_switch):
+    name = theme_name_from_url(url)
+    # Read first: `omarchy theme install` sets the theme it installs, which would hide whether the look was on.
+    look_on = look_is_on()
+    folder = THEMES / name
+    if os.path.lexists(folder):
+        print(f"{name} is already installed ({folder}): not installing it again. For a newer source run `omarchy theme update`, then this again.")
+    else:
+        if not run_omarchy("theme", "install", url):
+            raise Refusal("`omarchy theme install` failed. Nothing was dressed.")
+        if not is_dir(folder):
+            raise Refusal(f"`omarchy theme install` finished but {folder} is not there (the name derived from the URL is {name!r}). Nothing was dressed.")
+    try:
+        dressed = dress(name, force_mode, accent, hint=False)
+    except (Refusal, OSError) as error:
+        raise Refusal(f"{error}\nThe theme {name} stays installed raw in {folder}; fix that and run ./dress {name}.") from error
+    if no_switch or not look_on:
+        why = "--no-switch" if no_switch else "the Windows look is not on"
+        print(f"Not switched ({why}). To use it: omarchy theme set {dressed}")
+    elif run_omarchy("theme", "set", dressed):
+        print(f"Switched to {dressed}.")
+    else:
+        raise Refusal(f"`omarchy theme set {dressed}` failed; {dressed} is made. Run it again by hand.")
 
 
 def dressed_themes():
@@ -394,6 +470,8 @@ def main(argv):
     mode.add_argument("--light", action="store_true", help="use the light Fluent surfaces whatever the theme's mode")
     mode.add_argument("--dark", action="store_true", help="use the dark Fluent surfaces whatever the theme's mode")
     parser.add_argument("--accent", metavar="#RRGGBB|theme", help="use this accent instead of the theme's (kept for the next dressing); `theme` goes back to the theme's own")
+    parser.add_argument("--install", metavar="URL", help="install a theme from a git URL with `omarchy theme install`, dress it, and switch to it when the look is on")
+    parser.add_argument("--no-switch", action="store_true", help="with --install: never switch, print the command")
     parser.add_argument("--list", action="store_true", help="list the dressed themes")
     parser.add_argument("--refresh-modules", action="store_true", help="bring the omadows*.lua of every dressed theme up to date")
     parser.add_argument("--remove", metavar="THEME", help="delete windows-THEME, a folder this command made")
@@ -403,8 +481,14 @@ def main(argv):
         accent = None if args.accent == "theme" else args.accent.lower()
         if accent is not None and not ac.HEX.match(accent):
             parser.error("--accent takes #rrggbb, or `theme`")
+    if args.no_switch and args.install is None:
+        parser.error("--no-switch goes with --install")
+    if args.install is not None and (args.theme or args.list or args.refresh_modules or args.remove):
+        parser.error("--install takes only the URL and --light, --dark, --accent, --no-switch")
     try:
-        if args.list or args.refresh_modules:
+        if args.install is not None:
+            install(args.install, "light" if args.light else "dark" if args.dark else None, accent, args.no_switch)
+        elif args.list or args.refresh_modules:
             if args.theme or args.remove or args.light or args.dark or args.accent or (args.list and args.refresh_modules):
                 parser.error("--list and --refresh-modules take nothing else")
             list_dressed() if args.list else refresh_modules()

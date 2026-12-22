@@ -470,10 +470,20 @@ omarchy theme set windows-frost
 ./dress frost --light         # the light Fluent surfaces whatever the theme's mode (--dark likewise); not kept next time
 ./dress frost --accent '#e0457b'   # your accent instead of the theme's, through the same rules; kept next time
 ./dress frost --accent theme  # the theme's own accent again
+./dress --install https://github.com/erikrjohansson/omarchy-sleighride-theme   # install, dress and switch in one go (below)
 ./dress --list                # dressed themes, with a note when the source changed, went away or lost a wallpaper
 ./dress --refresh-modules    # new omadows*.lua into every dressed theme (install.sh does it)
 ./dress --remove frost        # deletes windows-frost, and only a folder this command made; never the active theme
 ```
+
+**Install, dress and switch in one command.** `./dress --install URL [--light|--dark] [--accent COLOR] [--no-switch]` runs
+`omarchy theme install URL` (Omarchy checks the URL; one starting with `-` is refused before anything runs), dresses the
+theme exactly as `./dress THEME` does, prints the same contrast report, and runs `omarchy theme set windows-THEME` only when
+the Windows look was on before the install (the active theme is `omadows`, `omadows-light`, a dressed theme or any theme with
+the `.omadows` marker). Otherwise it prints the command; `--no-switch` always prints it. A theme that is already installed is
+not installed again, only dressed (for a newer source: `omarchy theme update`, then run this again). If the install
+fails nothing else runs; if the dressing fails the theme stays installed raw. Note that `omarchy theme install` itself sets the
+theme it installs, so the raw theme shows briefly before the dressed one.
 
 **What changes, what stays.** Surfaces become the fixed Fluent neutrals of the theme's mode (a light theme gets the
 light ones). The theme's accent is kept and made readable the same way `./accent` does (4.5:1 on the surface, the
