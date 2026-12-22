@@ -139,7 +139,7 @@ os.execute("rm -rf '" .. state_home .. "/omadows'")
 local function keys_world(opts)
   opts = opts or {}
   local k = { layer_rules = {}, binds = {}, raw = {}, timers = {}, unbinds = {}, dispatched = {}, exec = {}, subs = {} }
-  local active = opts.window
+  k.active = opts.window
   _G.hl = {
     plugin = opts.bars and { hyprbars = {} } or nil,
     unbind = function(keys) k.unbinds[#k.unbinds + 1] = keys; k.binds[keys] = nil end,
@@ -161,7 +161,7 @@ local function keys_world(opts)
     end,
     layer_rule = function(spec) k.layer_rules[#k.layer_rules + 1] = spec end,
     timer = function(fn, options) k.timers[#k.timers + 1] = { fn = fn, options = options } end,
-    get_active_window = function() return active end,
+    get_active_window = function() return k.active end,
     dispatch = function(d) k.dispatched[#k.dispatched + 1] = d end,
     exec_cmd = function(c) k.exec[#k.exec + 1] = c end,
     dsp = {
@@ -291,6 +291,71 @@ do
   expect("super tap: reload does not stack listeners", (function() local n = 0 for _, s in ipairs(k.subs) do if s.active then n = n + 1 end end return n end)() == 1)
   k.exec = {}; release("Super_L")
   expect("super tap: reload forgets a hold in progress", opened() == 1)
+
+  -- The mouse: Omarchy's Super+mouse binds get a twin that only marks the hold as a chord.
+  local POINTER = { "mouse:272", "mouse:273", "mouse_down", "mouse_up" }
+  local function pointer(which) k.raw["SUPER + " .. which].dispatcher() end
+  local twins_ok = true
+  for _, which in ipairs(POINTER) do
+    local twin = k.raw["SUPER + " .. which]
+    twins_ok = twins_ok and twin ~= nil and twin.options.transparent == true and twin.options.non_consuming == true
+      and twin.options.release == nil and type(twin.dispatcher) == "function" and twin.options.description == nil
+      and k.binds["SUPER + " .. which] == nil
+    for _, u in ipairs(k.unbinds) do twins_ok = twins_ok and u ~= "SUPER + " .. which end
+  end
+  expect("super tap: a transparent, non-consuming, undescribed twin on each Super+mouse chord, none unbound", twins_ok)
+  local n_mouse = 0
+  for keys in pairs(k.raw) do if keys:find("mouse", 1, true) then n_mouse = n_mouse + 1 end end
+  expect("super tap: only those four mouse binds", n_mouse == 4)
+  check("Super+drag (the mouse bind fired)", false, function() down(SUPER_L); pointer("mouse:272"); up(SUPER_L) end)
+  check("Super+right-drag, resizing", false, function() down(SUPER_R); pointer("mouse:273"); up(SUPER_R) end, "Super_R")
+  check("Super+wheel, scrolling workspaces", false, function() down(SUPER_L); pointer("mouse_down"); pointer("mouse_up"); up(SUPER_L) end)
+  check("a drag that lasts longer than the stale time", false,
+    function() down(SUPER_L); pointer("mouse:272"); now = now + 120; up(SUPER_L) end)
+  check("a mouse bind with the press of Super not seen (a reload mid-hold)", false,
+    function() k.keys.apply(); pointer("mouse:272"); up(SUPER_L) end)
+  check("a tap right after a drag", true, function() down(SUPER_L); up(SUPER_L) end)
+  check("a mouse bind before the Super press belongs to no hold", true, function()
+    pointer("mouse:272"); release("Super_L"); k.exec = {}; down(SUPER_L); up(SUPER_L)
+  end)
+
+  -- The window: the same window at another place or size when Super is released.
+  local function place(x, y, w, h) return { address = "0xa", at = { x = x, y = y }, size = { x = w, y = h } } end
+  local window = place(100, 100, 800, 600)
+  k.active = window
+  check("no mouse bind, window moved (a drag the bind missed)", false,
+    function() down(SUPER_L); window.at = { x = 300, y = 120 }; up(SUPER_L) end)
+  check("no mouse bind, window resized", false,
+    function() down(SUPER_L); window.size = { x = 900, y = 600 }; up(SUPER_L) end)
+  check("no mouse bind, window moved and the hold is long", false,
+    function() down(SUPER_R); window.at = { x = 5, y = 5 }; now = now + 120; up(SUPER_R) end, "Super_R")
+  check("a tap with the window untouched", true, function() down(SUPER_L); up(SUPER_L) end)
+  check("a tap with the pointer moved and the window untouched", true,
+    function() down(SUPER_L); now = now + 2; up(SUPER_L) end)
+  check("a tap after a drag does not inherit its snapshot", true, function()
+    down(SUPER_L); window.at = { x = 1, y = 1 }; up(SUPER_L); release("Super_L"); k.exec = {}
+    down(SUPER_L); up(SUPER_L)
+  end)
+  check("focus moved to another window during the hold", true, function()
+    down(SUPER_L); k.active = place(0, 0, 50, 50); k.active.address = "0xb"; up(SUPER_L)
+  end)
+  k.active = window
+  check("the window closed during the hold", true, function() down(SUPER_L); k.active = nil; up(SUPER_L) end)
+  check("a window opened during the hold (none active at the press)", true,
+    function() k.active = nil; down(SUPER_L); k.active = window; up(SUPER_L) end)
+  k.active = window
+  check("a window the API describes as numbers is no backstop and no error", true, function()
+    k.active = { address = "0xa", at = 3, size = 4 }; down(SUPER_L); k.active.at = 5; up(SUPER_L)
+  end)
+  k.active = window
+  local broken = hl.get_active_window
+  hl.get_active_window = function() error("no window") end
+  check("a window lookup that raises is no backstop and no error", true, function() down(SUPER_L); up(SUPER_L) end)
+  hl.get_active_window = broken
+  down(SUPER_L); window.at = { x = 77, y = 77 }
+  k.keys.apply()
+  k.exec = {}; release("Super_L")
+  expect("super tap: reload forgets the window noted at the press", opened() == 1)
   k.keys.clock = os.time
 end
 

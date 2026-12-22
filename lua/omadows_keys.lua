@@ -121,38 +121,67 @@ local function switcher_enabled(config, switcher)
   return squash(read(config .. "/omarchy/shell.json")):find(squash('"id":"' .. switcher.ID .. '"'), 1, true) ~= nil
 end
 
--- The Super tap. Hyprland's "input.keyboard.key" event is (XKB keycode, time, state: 0 up, 1 down, 2 repeat),
--- XKB being evdev + 8, so Super_L is 133 and Super_R 134. It reports every key press, and the press of V in
--- Super+V comes while the terminal still has focus, before the picker opens, so what happens to later events
--- under the picker does not matter: a press of any other key while a Super is down marks the hold as a
--- chord, and the release bind then does nothing. Mouse buttons are not key
--- events: Super+drag and Super+click stay with Hyprland, which skips the release bind for them.
--- State is bounded: one that has seen no key event for STALE_AFTER seconds is dropped, so a missed release
--- (lock screen, a grabbing app) cannot leave a hold stuck, and a Super press starts a fresh hold anyway.
+-- The Super tap. A tap is the release of Super with nothing else done during the hold; this block decides
+-- "was the hold a chord" in one place (was_chord), from three signals:
+--  1. Keys. Hyprland's "input.keyboard.key" event is (XKB keycode, time, state: 0 up, 1 down, 2 repeat), XKB
+--     being evdev + 8, so Super_L is 133 and Super_R 134. The press of V in Super+V comes while the terminal
+--     still has focus, before the picker opens, so what the picker does to later events does not matter: a press
+--     of any other key while a Super is down marks the hold as a chord.
+--  2. The mouse. Buttons and the wheel are not key events, so Omarchy's Super+mouse binds (move, resize,
+--     workspace scroll) get a twin on the same chord that only marks the hold. Hyprland runs every bind that
+--     matches a chord; the twin is transparent and non-consuming, so Omarchy's own bind is unaffected.
+--  3. The window. A backstop that needs no events: the active window is noted when the hold starts, and a hold
+--     that ends with the same window at another position or size was a drag, a resize or a snap, whichever
+--     bind did it. Another window being active at the end is a focus change, which a tap can cause: no signal.
+-- Key state is bounded: one that has seen no key event for STALE_AFTER seconds is dropped, so a missed release
+-- (lock screen, a grabbing app) cannot leave a hold stuck, and a Super press starts a fresh hold anyway. A mouse
+-- mark does not go stale: a drag can last longer, and only a Super press or the release ends the hold.
 local SUPER_CODES = { [133] = true, [134] = true }
 local STALE_AFTER = 10
 local START_MENU = "omarchy-shell io.github.bmaltais.startbar startMenu"
+local POINTER_KEYS = { "mouse:272", "mouse:273", "mouse_down", "mouse_up" } -- what Omarchy binds with Super alone
 
 M.clock = os.time
 
-local super_tap = { down = {}, chord = false, pressed = false, last = 0 }
+local super_tap = { down = {}, chord = false, pressed = false, last = 0, pointer = false, window = nil }
 
 function super_tap.reset()
   super_tap.down, super_tap.chord, super_tap.pressed, super_tap.last = {}, false, false, 0
+  super_tap.pointer, super_tap.window = false, nil
+end
+
+-- Where the active window is: nil when there is none or the API does not say (then there is no backstop).
+local function window_place()
+  local ok, place = pcall(function()
+    local window = hl.get_active_window()
+    if not window then return nil end
+    return { window.address, window.at.x, window.at.y, window.size.x, window.size.y }
+  end)
+  return ok and place or nil
+end
+
+local function window_moved(before)
+  local now = before and window_place()
+  if not now or now[1] ~= before[1] then return false end
+  for i = 2, 5 do
+    if now[i] ~= before[i] then return true end
+  end
+  return false
 end
 
 local function on_key(code, _, state)
   local tap, now = super_tap, M.clock()
-  if next(tap.down) and now - tap.last > STALE_AFTER then tap.reset() end
-  if state == 0 then
+  if state == 0 then -- never drops the hold: the release of Super may come before its bind runs, after a long drag
     tap.down[code] = nil
     return
   end
+  if next(tap.down) and now - tap.last > STALE_AFTER then tap.reset() end
   if SUPER_CODES[code] then
     if state ~= 1 then return end -- a repeat of a Super already held
     local other = false
     for held in pairs(tap.down) do other = other or held ~= code end
     tap.chord = other -- the second Super of a pair is a chord, a lone one starts a hold
+    if not other then tap.pointer, tap.window = false, window_place() end
     tap.pressed = true
     tap.down[code] = true
     tap.last = now
@@ -161,10 +190,21 @@ local function on_key(code, _, state)
   end
 end
 
+-- The twin of Omarchy's Super+mouse binds. Hyprland runs it only with Super held, so the hold is known to be
+-- on even when the press of Super was not seen (a reload during the hold).
+function super_tap.mouse_used()
+  super_tap.pressed, super_tap.pointer, super_tap.last = true, true, M.clock()
+end
+
 -- (Re)subscribe once per apply; a reload removes the old subscription and starts from a clean state.
 function super_tap.listen()
   if super_tap.subscription then return end -- both Super keys share the one listener
   super_tap.subscription = hl.on("input.keyboard.key", on_key)
+  -- No unbind first: that would take Omarchy's own bind on the chord away. No description: the keybindings
+  -- menu lists a Lua bind only when it has one.
+  for _, button in ipairs(POINTER_KEYS) do
+    hl.bind("SUPER + " .. button, super_tap.mouse_used, { transparent = true, non_consuming = true })
+  end
 end
 
 function super_tap.stop()
@@ -173,12 +213,19 @@ function super_tap.stop()
   super_tap.reset()
 end
 
--- The release of Super. A hold we saw and that was a chord opens nothing; any other release (a bare tap, a
--- tap with a pointer move, or a hold whose press we never saw) is Hyprland's own verdict of a tap.
-function super_tap.open()
+-- Was the hold a chord? Only a hold we saw (or the mouse bind proved) can be.
+local function was_chord()
   local tap = super_tap
-  local chord = tap.pressed and tap.chord and M.clock() - tap.last <= STALE_AFTER
-  tap.reset()
+  if not tap.pressed then return false end
+  if tap.pointer or window_moved(tap.window) then return true end
+  return tap.chord and M.clock() - tap.last <= STALE_AFTER
+end
+
+-- The release of Super. A hold that was a chord opens nothing; any other release (a bare tap, a tap with a
+-- pointer move, or a hold whose press we never saw) is a tap.
+function super_tap.open()
+  local chord = was_chord()
+  super_tap.reset()
   if not chord then hl.exec_cmd(START_MENU) end
 end
 
@@ -205,11 +252,9 @@ function M.apply()
     take("SUPER + D", "Show desktop", "omarchy-shell io.github.bmaltais.startbar showDesktop", {
       { "SUPER + ALT + D", "Agent dialogue", "omarchy-voice toggle" },
     })
-    -- A tap of Super opens StartBar's Start menu, as in Windows. It is the release of the Super key itself,
-    -- which Hyprland skips once another key or a mouse button was released during the hold (Omarchy's
-    -- bind_hold relies on the same). That skip is not enough when the chord opens a UI that grabs the keyboard
-    -- (Super+V's clipboard picker takes the V release), so super_tap below also watches the raw key events and
-    -- stands down when any other key went down during the hold. It does not consume the release: apps still
+    -- A tap of Super opens StartBar's Start menu, as in Windows. It is the release of the Super key itself.
+    -- Being transparent, that bind runs after any chord too, so super_tap (above) decides whether the hold was
+    -- one: another key, a Super+mouse bind, or the window moved. It does not consume the release: apps still
     -- see the key come up. A Super_L / Super_R in your own bindings.lua is yours.
     for _, key in ipairs({ "Super_L", "Super_R" }) do
       if not M.user_binds:find(squash(key), 1, true) then

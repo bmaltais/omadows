@@ -102,10 +102,12 @@ never creates `shell.json` or StartBar's entry: if either is missing it says so 
 rewritten through a temporary file in the same folder. StartBar picks the change up live.
 
 **Super key.** With StartBar installed, a tap of Super (pressed and released alone) opens the Start menu
-(`omarchy-shell io.github.bmaltais.startbar startMenu`). It is the release of Super itself, which Hyprland skips
-once another key or mouse button was released during the hold, so chords such as Super+E and Super+drag do not open it.
-Omadows also watches key presses (Hyprland's `input.keyboard.key` event) and does nothing when any other key went down
-while Super was held, so Super+V (whose clipboard picker takes the key releases) never opens Start either. This
+(`omarchy-shell io.github.bmaltais.startbar startMenu`). It is the release of Super itself, and Omadows decides
+whether the hold was a chord from three signals: another key went down (Hyprland's `input.keyboard.key` event, so
+Super+E, Super+V and the like, whose clipboard picker takes the key releases, never open Start); a Super+mouse bind was
+used (Omadows adds a transparent, non-consuming twin of Omarchy's move, resize and workspace-scroll binds that only marks
+the hold); or the active window is at another position or size than when Super went down (a backstop for a drag or resize
+whatever bind did it). A bare tap, even with the pointer moved, still opens Start. This
 part is a key, so it comes with the themes (no flag), not with `--taskbar`; the no-keys file turns it off.
 
 **Undo.** The first `--taskbar` records each key's earlier value, or that it was absent, in
