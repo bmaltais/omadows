@@ -38,6 +38,7 @@ rm -f "$state/previous-theme" "$state/accent.json"   # the themes, with the acce
 
 # The extras (install.sh --floating, --taskview, --taskbar, --switcher, --appearance), each back to what it was: see ./extras.
 "$here/extras" off all
+"$here/extras" forget taskbar   # what it remembered of your tweaks: uninstalling is leaving for good
 # What --appearance fetched (extras off leaves it, so that turning it on again needs no download), and the state.
 "$here/appearance/omadows-appearance" --remove-assets
 rmdir "$state" 2>/dev/null || true

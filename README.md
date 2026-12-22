@@ -162,8 +162,31 @@ these two keys back at once and leaves the rest of the preset. Recorded and put 
 
 **Undo.** The first `--taskbar` records each key's earlier value, or that it was absent, in
 `~/.local/state/omadows/taskbar.json`; running it again does not record the preset as the original.
-`uninstall.sh` puts each key back, or deletes it if it was absent, but only where the current value is still the
-preset's: a value you changed since is left alone and reported.
+`./extras off taskbar` (and `uninstall.sh`) puts each key back, or deletes it if it was absent. A value you changed since
+is kept first, see below. `./extras off taskview` alone puts back its two keys only where they still have the preset's
+value: a value you changed since is left alone and reported.
+
+### Your tweaks are remembered
+
+Change the taskbar in the Windows look (icons to the left, another opacity, the clock off) and switch to stock or macOS
+with omalook: those looks get your **original** StartBar, and `omalook set windows` brings your tweaks back.
+
+- At `./extras off taskbar`, each key of the preset above whose value you changed is saved in
+  `~/.local/state/omadows/taskbar-memory.json` (the line `remembered your alignment=left for the next time you use the
+  Windows look` says so), then put back to its earlier value like the others. A key back at the preset's value leaves the
+  memory; a second `off` keeps it.
+- At `./extras on taskbar`, the preset is written and your remembered values go over it (`kept your earlier alignment=left`),
+  for the keys the preset sets on this machine only: a key whose StartBar support is missing (say `showQuickSettings`
+  without `QuickSettingsView.qml`) is neither set nor overlaid, and its memory waits. A value of another type than the
+  preset's, a key outside the preset, or a memory file that cannot be read is ignored (with a message, never fatal).
+- Only the preset's keys are remembered. StartBar's pins, icon sizes and every other key are not touched by omadows and stay
+  as they are in every look.
+- `./extras memory taskbar` lists what is remembered; `./extras forget taskbar` drops it; `uninstall.sh` forgets it too.
+  `./extras status taskbar` is unchanged.
+- The one subtle consequence: a tweak of a preset key **belongs to the Windows look**. The other looks get your original
+  value, and after `uninstall.sh` your tweak is gone too.
+- Not remembered by omadows: the wallpaper (Omarchy remembers it per theme, in `~/.local/state/omarchy/theme-backgrounds`),
+  the accent (`./accent` keeps its own record) and rearrangements of the top bar (`--topbar` puts its entries back as they were).
 
 ## Top bar
 
@@ -412,7 +435,8 @@ folders:
 
 ```bash
 ./extras on floating taskbar      # or: appearance, topbar, switcher, all
-./extras off taskbar              # each puts its own earlier values back
+./extras off taskbar              # each puts its own earlier values back (the taskbar remembers your tweaks, see Taskbar)
+./extras memory taskbar           # what it remembers; ./extras forget taskbar drops it
 ./extras status                   # one line per extra: "NAME off", "NAME on ours" or "NAME on"
 ./extras previous-theme           # the theme install.sh recorded as the one to go back to
 ```

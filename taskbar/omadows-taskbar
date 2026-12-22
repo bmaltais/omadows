@@ -1,8 +1,17 @@
 #!/bin/bash
 # StartBar set up like the Windows 11 taskbar (install.sh --taskbar), and put back (uninstall.sh).
 #   omadows-taskbar apply     set the preset keys in StartBar's entry of shell.json; record the earlier values once
-#   omadows-taskbar restore [KEY...]   put each recorded value back, where the key still has the preset's value; with
-#                             key names, only those (extras off taskview puts back showTaskView and taskViewCommand alone)
+#   omadows-taskbar restore [KEY...]   put each recorded value back. A key you changed since (a tweak) is remembered first
+#                             (below), then put back like the others. With key names, only those, and only where the key still has
+#                             the preset's value; a changed one is left alone and reported (extras off taskview puts back
+#                             showTaskView and taskViewCommand alone)
+#   omadows-taskbar memory    what is remembered, one KEY=VALUE per line
+#   omadows-taskbar forget    drop what is remembered
+# Your tweaks are remembered per look: a preset key whose value differs from the one apply set, at the full restore (a look
+# switch), is saved to ~/.local/state/omadows/taskbar-memory.json as {KEY: {present, value}} (the record's own shape), and the
+# next apply writes the preset and then those values over it. A key that is back at the preset's value leaves the memory; a
+# memory that cannot be read, a key the preset does not set on this machine (its StartBar support is missing) and a value of
+# another JSON type than the preset's are ignored, never fatal. Keys outside the preset are never touched or remembered.
 # It edits only these keys of the entry whose id is io.github.bmaltais.startbar, in the plugins list of
 # ~/.config/omarchy/shell.json, and nothing else in the file. It never creates the file or the entry: with
 # either missing it says so and does nothing. Every write goes to a temporary file that then replaces shell.json.
@@ -23,6 +32,7 @@ id=io.github.bmaltais.startbar
 config=$HOME/.config/omarchy/shell.json
 state=${XDG_STATE_HOME:-$HOME/.local/state}/omadows
 record=$state/taskbar.json
+memory=$state/taskbar-memory.json
 base_preset='{
   "alignment": "center",
   "position": "bottom",
@@ -58,6 +68,35 @@ if command -v jq >/dev/null; then
 fi
 
 say() { echo "taskbar: $*"; }
+
+# True when there is no memory file or it is a JSON object.
+memory_readable() { [[ ! -f $memory ]] || jq -e 'type == "object"' "$memory" >/dev/null 2>&1; }
+
+# The remembered tweaks, as JSON on stdout: {} when there are none, or when the file cannot be used (said on stderr). Only
+# entries shaped like the record's are kept.
+load_memory() {
+  [[ -f $memory ]] || { echo '{}'; return 0; }
+  if memory_readable; then
+    jq -c 'with_entries(select(.value | type == "object" and (.present | type) == "boolean" and (.present == false or has("value"))))' "$memory"
+  else
+    say "$memory cannot be read; ignoring what is remembered." >&2
+    echo '{}'
+  fi
+}
+
+# save_memory JSON: replaces the file (an empty memory removes it; a file that could not be read is replaced only by something).
+save_memory() {
+  if [[ $1 == '{}' ]]; then
+    ! memory_readable || rm -f "$memory"
+    return 0
+  fi
+  mkdir -p "$state"
+  jq -c . <<<"$1" >"$memory.tmp"
+  mv "$memory.tmp" "$memory"
+}
+
+# KEY=VALUE, comma separated, for a memory object (a removed key reads "unset")
+describe() { jq -r 'to_entries | map("\(.key)=\(.value | if .present then (.value | if type == "string" then . else tojson end) else "unset" end)") | join(", ")' <<<"$1"; }
 
 # False, with a message, when there is nothing to edit.
 usable() {
@@ -101,8 +140,37 @@ apply() {
     | \$s[0] + reduce (\$p | keys[] | select(. as \$k | \$s[0] | has(\$k) | not)) as \$k ({}; .[\$k] = (\$e | if has(\$k) then {present: true, value: .[\$k]} else {present: false} end))" \
     "$config" >"$record.tmp"
   mv "$record.tmp" "$record"
-  rewrite --arg id "$id" --argjson p "$preset" "$index as \$i | .plugins[\$i] += \$p"
+  # Your remembered tweaks go over the preset, for the keys the preset sets on this machine and of the preset's type.
+  local kept
+  kept=$(load_memory | jq -c --argjson p "$preset" 'with_entries(select(.key as $k | $p | has($k)) | select(.value.present == false or (.value.value | type) == ($p[.key] | type)))')
+  rewrite --arg id "$id" --argjson p "$preset" --argjson o "$kept" "$index as \$i | .plugins[\$i] += \$p
+    | .plugins[\$i] |= (reduce (\$o | keys[]) as \$k (.; if \$o[\$k].present then .[\$k] = \$o[\$k].value else del(.[\$k]) end))"
   say "StartBar set up like the Windows 11 taskbar: $(jq -r 'to_entries | map("\(.key)=\(.value)") | join(", ")' <<<"$preset")"
+  [[ $kept == '{}' ]] || say "kept your earlier $(describe "$kept")"
+}
+
+# What the owner changed in the preset keys since apply (RECORDED = the preset keys with the values apply gave them), at a look
+# switch: those go into the memory, the keys back at the preset's value leave it, and a line says what was kept.
+remember() {
+  local now tweaks mem
+  now=$(jq -c --arg id "$id" --argjson p "$1" "$index as \$i | .plugins[\$i] as \$e
+    | {tweaks: (reduce (\$p | keys[]) as \$k ({}; if (\$e | has(\$k)) and \$e[\$k] == \$p[\$k] then . else
+        .[\$k] = (\$e | if has(\$k) then {present: true, value: .[\$k]} else {present: false} end) end)),
+       same: [\$p | keys[] | select(. as \$k | (\$e | has(\$k)) and \$e[\$k] == \$p[\$k])]}" "$config")
+  tweaks=$(jq -c .tweaks <<<"$now")
+  mem=$(load_memory)
+  save_memory "$(jq -c --argjson n "$now" 'del(.[$n.same[]]) + $n.tweaks' <<<"$mem")"
+  [[ $tweaks == '{}' ]] || say "remembered your $(describe "$tweaks") for the next time you use the Windows look"
+}
+
+# The keys of RECORDED the owner changed since apply: said, and (by the caller) left as they are.
+report_changed() {
+  jq -r --arg id "$id" --argjson p "$1" --slurpfile s "$record" "$index as \$i | .plugins[\$i] as \$e | \$s[0] as \$s
+    | \$p | keys[] as \$k
+    | select(((\$e | has(\$k)) and \$e[\$k] == \$p[\$k]) | not)
+    | select((\$s[\$k] | if .present then (\$e | has(\$k) and .[\$k] == \$s[\$k].value) else (\$e | has(\$k) | not) end) | not)
+    | \"left \\(\$k) alone: it is now \\(\$e | if has(\$k) then .[\$k] | tojson else \"unset\" end), not the value omadows set\"" \
+    "$config" | while read -r line; do say "$line"; done
 }
 
 restore() {
@@ -120,16 +188,18 @@ restore() {
   recorded=$(jq -c --argjson full "$full_preset" --argjson only "$only" '. as $s | $full
     | with_entries(select(.key as $k | ($s | has($k)) and (($only | length == 0) or ($only | index($k) != null))))' "$record")
   (($# == 0)) || [[ $recorded != '{}' ]] || return 0 # named keys that were never recorded: nothing to do, nothing to say
-  # Keys the owner changed since are theirs: reported, not touched.
-  jq -r --arg id "$id" --argjson p "$recorded" --slurpfile s "$record" "$index as \$i | .plugins[\$i] as \$e | \$s[0] as \$s
-    | \$p | keys[] as \$k
-    | select(((\$e | has(\$k)) and \$e[\$k] == \$p[\$k]) | not)
-    | select((\$s[\$k] | if .present then (\$e | has(\$k) and .[\$k] == \$s[\$k].value) else (\$e | has(\$k) | not) end) | not)
-    | \"left \\(\$k) alone: it is now \\(\$e | if has(\$k) then .[\$k] | tojson else \"unset\" end), not the value omadows set\"" \
-    "$config" | while read -r line; do say "$line"; done
-  rewrite --arg id "$id" --argjson p "$recorded" --slurpfile s "$record" "$index as \$i | \$s[0] as \$s
+  # A look switch (no key names): the owner's changes are remembered, and every key goes back to its earlier value. With key
+  # names, the keys the owner changed since are theirs: reported, not touched.
+  local all=0
+  if (($# == 0)); then
+    all=1
+    remember "$recorded"
+  else
+    report_changed "$recorded"
+  fi
+  rewrite --arg id "$id" --argjson p "$recorded" --argjson all "$all" --slurpfile s "$record" "$index as \$i | \$s[0] as \$s
     | .plugins[\$i] |= (reduce (\$p | keys[]) as \$k (.;
-        if has(\$k) and .[\$k] == \$p[\$k] then (if \$s[\$k].present then .[\$k] = \$s[\$k].value else del(.[\$k]) end) else . end))"
+        if \$all == 1 or (has(\$k) and .[\$k] == \$p[\$k]) then (if \$s[\$k].present then .[\$k] = \$s[\$k].value else del(.[\$k]) end) else . end))"
   # All put back: the record goes. A few keys: only those leave it, and the rest stays for its own restore.
   if (($# == 0)); then
     rm -f "$record"
@@ -143,5 +213,9 @@ restore() {
 case ${1:-} in
   apply) apply ;;
   restore) shift; restore "$@" ;;
-  *) echo "usage: omadows-taskbar apply|restore [KEY...]" >&2; exit 1 ;;
+  memory) command -v jq >/dev/null || { say "jq is needed." >&2; exit 1; }
+    mem=$(load_memory)
+    if [[ $mem == '{}' ]]; then echo "nothing remembered"; else describe "$mem"; fi ;;
+  forget) [[ ! -f $memory ]] || { rm -f "$memory" && say "forgot what was remembered"; } ;;
+  *) echo "usage: omadows-taskbar apply|restore [KEY...]|memory|forget" >&2; exit 1 ;;
 esac
