@@ -39,6 +39,13 @@ fi
 # ---- palettes
 python3 -I "$root/scripts/check-colors.py" || failed=1
 
+# ---- ./accent: the colour logic on small ImageMagick pictures, then the command in scratch homes
+if command -v magick >/dev/null; then
+  python3 -I "$root/tests/accent_test.py" >"$scratch/accent.out" 2>&1 || { cat "$scratch/accent.out"; fail "accent: colour tests"; }
+else
+  echo "skip: magick not found, ./accent not tested"
+fi
+
 # ---- backgrounds: original art, two per theme, 3840x2160, small, and listed in CREDITS.md
 [[ -f $root/CREDITS.md ]] || fail "CREDITS.md missing"
 for t in "$root"/themes/*/; do
@@ -112,6 +119,7 @@ grep -qE '^background-opacity = 0\.9[0-9]*$' "$root/themes/omadows/ghostty.conf"
 "$root/tests/switcher.sh" || failed=1
 "$root/tests/taskview.sh" || failed=1
 "$root/tests/extras.sh" || failed=1
+command -v magick >/dev/null && { "$root/tests/accent.sh" || failed=1; }
 
 # ---- shell scripts
 if command -v shellcheck >/dev/null; then

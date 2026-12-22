@@ -6,6 +6,9 @@ import sys
 import tomllib
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "colour"))
+from accent_colour import contrast, hue  # noqa: E402  (the one place the WCAG maths lives)
+
 KEYS = """mode accent selection muted background dark_background darker_background lighter_background
 foreground dark_foreground light_foreground bright_foreground red yellow green cyan blue magenta orange brown
 bright_red bright_yellow bright_green bright_cyan bright_blue bright_magenta""".split()
@@ -13,27 +16,6 @@ bright_red bright_yellow bright_green bright_cyan bright_blue bright_magenta""".
 ACCENTS = "accent red yellow green cyan blue magenta orange brown muted".split() + [f"bright_{c}" for c in "red yellow green cyan blue magenta".split()]
 MODES = {"omadows": "dark", "omadows-light": "light"}
 HEX = re.compile(r"^#[0-9a-f]{6}$")
-
-
-def luminance(hex_colour):
-    channels = [int(hex_colour[i:i + 2], 16) / 255 for i in (1, 3, 5)]
-    r, g, b = [c / 12.92 if c <= 0.03928 else ((c + 0.055) / 1.055) ** 2.4 for c in channels]
-    return 0.2126 * r + 0.7152 * g + 0.0722 * b
-
-
-def contrast(a, b):
-    hi, lo = sorted((luminance(a), luminance(b)), reverse=True)
-    return (hi + 0.05) / (lo + 0.05)
-
-
-def hue(hex_colour):
-    r, g, b = [int(hex_colour[i:i + 2], 16) / 255 for i in (1, 3, 5)]
-    hi, lo = max(r, g, b), min(r, g, b)
-    if hi == lo:
-        return 0
-    d = hi - lo
-    h = ((g - b) / d) % 6 if hi == r else (b - r) / d + 2 if hi == g else (r - g) / d + 4
-    return h * 60
 
 
 def main(root):
@@ -65,6 +47,11 @@ def main(root):
         focus = re.search(r'focus = "rgba\(([0-9a-f]{6})ff\)"', lua)
         if not focus or "#" + focus.group(1) != colours["accent"]:
             failures.append(f"{name}: hyprland.lua focus border is not the accent colour")
+        # The terminals carry the selection as a fixed value too, and ./accent rewrites it in the same places.
+        for fname, pattern in (("foot.ini", r"^selection-background=([0-9a-f]{6})$"), ("ghostty.conf", r"^selection-background = #([0-9a-f]{6})$")):
+            found = re.search(pattern, (folder / fname).read_text(), re.M)
+            if not found or "#" + found.group(1) != colours["selection"]:
+                failures.append(f"{name}: {fname} selection-background is not the selection colour")
         # Terminals stay close to solid: Mica is not glass, and Ghostty brightens light colours when see-through.
         foot = re.search(r"^alpha=([0-9.]+)$", (folder / "foot.ini").read_text(), re.M)
         ghostty = re.search(r"^background-opacity = ([0-9.]+)$", (folder / "ghostty.conf").read_text(), re.M)

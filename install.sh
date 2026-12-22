@@ -17,6 +17,7 @@
 # commit pinned in taskview/omaview.conf and enabled. The themes take Super+Tab for it only while
 # it is installed and enabled (Omarchy's next/previous workspace move to Super+Ctrl+Right/Left); with --taskbar, StartBar's Task
 # View button too. uninstall.sh disables and removes it.
+# ./accent (not an install flag) makes the accent follow the wallpaper; a reinstall puts the colour you set back into the new theme files.
 # --files-only installs the theme folders and nothing else: no extras, no hints. The extras are turned on and off
 # one by one with ./extras (these flags call it); omalook uses both.
 # (OMADOWS_ASSETS_CONF and OMADOWS_TASKVIEW_CONF point at other pins files; the tests use them.)
@@ -84,6 +85,11 @@ active=$(cat "$HOME/.local/state/omarchy/current/theme.name" 2>/dev/null || true
 if [[ -n $active && ! -f $dest/$active/$marker ]]; then
   mkdir -p "$state"
   echo "$active" >"$state/previous-theme"
+fi
+
+# An accent colour you set with ./accent survives the reinstall: it is written into the fresh theme files again.
+if [[ -f $state/accent.json ]]; then
+  "$here/accent" --reapply || echo "install: could not put your accent colour back; run ./accent --status, or ./accent --reset." >&2
 fi
 
 if ((files_only)); then

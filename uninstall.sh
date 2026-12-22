@@ -34,7 +34,7 @@ for name in "${ours[@]}"; do
   echo "removed $name"
 done
 ((${#ours[@]} > 0)) || echo "uninstall: no omadows themes in $dest"
-rm -f "$state/previous-theme"
+rm -f "$state/previous-theme" "$state/accent.json"   # the themes, with the accent written in them, are gone
 
 # The extras (install.sh --floating, --taskview, --taskbar, --switcher, --appearance), each back to what it was: see ./extras.
 "$here/extras" off all

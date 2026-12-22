@@ -28,6 +28,8 @@ omadows uses no Microsoft wallpaper, font, icon, sound or logo; the name only sa
 - **Win+Tab** (opt-in, `--taskview`): a Windows 11-style Task View, every window of the monitor as a tile grouped by
   workspace. It is the shell plugin [omaview](https://github.com/bmaltais/omaview), a separate repo that `--taskview`
   fetches. See [Win+Tab](#wintab).
+- **Accent from the wallpaper** (a command, `./accent`): the accent colour follows the wallpaper, as Windows' automatic
+  accent does. See [Accent](#accent).
 - **Keys**: see below.
 
 ## Install
@@ -321,6 +323,52 @@ the install refuses to start over it.
 - The cursors and icons are Fluent and Win11 styles, not a copy of the Windows ones. They have no icon for some
   apps (Ghostty, btop); those keep Omarchy's or their own.
 
+## Accent
+
+Windows can take its accent colour from the wallpaper. `./accent` (in the clone, next to `./extras`) does it for the two
+Omadows themes:
+
+```bash
+./accent --from-wallpaper           # the dominant vibrant colour of the current wallpaper
+./accent --from-wallpaper FILE      # or of a picture you name
+./accent '#e0457b'                  # or a colour you give
+./accent --status                   # what is set now, with the contrast numbers
+./accent --reset                    # the shipped blue again, exactly
+```
+
+**What it picks.** The picture is read through ImageMagick, shrunk to 128 pixels, and grey, near-black and near-white
+pixels are left out. The rest vote for one of twelve hue buckets with their saturation; the bucket with most votes
+wins (the lowest hue on a tie), so the same picture always gives the same colour. A wallpaper that is grey or has
+hardly any colour falls back to the shipped blue and says so; a video or a file ImageMagick cannot read is said and
+nothing is changed.
+
+**Made readable.** The colour is kept at its hue and moved lighter (dark theme) or darker (light theme) only as far as
+needed for the accent to reach 4.5:1 on the theme's background (WCAG AA text). The selection colour is derived the way
+the shipped palettes relate it (#2b88d8 gives #1e4a73): the accent's hue, a fixed lightness, most of its saturation,
+moved until the theme's brightest text reaches 7:1 on it. The numbers are printed, and the constants are at the top of
+`colour/accent_colour.py`.
+
+**What it writes.** Only the accent and selection of the installed `omadows` and `omadows-light` folders (and only
+folders with the `.omadows` marker): `colors.toml`, the focus border in `hyprland.lua`, and the selection colour in
+`foot.ini` and `ghostty.conf`, because the themes carry those as fixed values. Files are replaced atomically; a theme
+whose files do not look as expected is left alone whole. The shipped values are recorded once in
+`~/.local/state/omadows/accent.json`; `--reset` puts back those exact values (a file you edited since is left as it is).
+A reinstall (`./install.sh`, or omalook) writes the recorded colour into the new theme files, so the accent stays until
+you `--reset`. `./uninstall.sh` forgets it.
+
+**Showing it.** When an Omadows theme is the active one it runs `omarchy-theme-refresh` (`omarchy theme refresh`), which
+re-renders the current theme from its folder without choosing another wallpaper (Omarchy's refresh sets
+`OMARCHY_THEME_SKIP_BACKGROUND`; the command compares the wallpaper link before and after and warns if it ever changes).
+With another theme active the files are written and the accent shows the next time you run `omarchy theme set omadows`.
+`--no-refresh` only writes.
+
+**What follows the accent.** What Omarchy themes from its colours: terminals (selection), Hyprland's focus border, the
+Omarchy shell, and StartBar when its colour scheme is `theme`. **What does not:** the Fluent GTK theme and the Win11
+icons (`--appearance`) keep their blue, and so does any app that ignores Omarchy's colours.
+
+**Not built: a watcher.** Omarchy has no hook for a wallpaper change (`omarchy theme bg set` runs none), so the accent
+changes when you run the command, not when you pick a wallpaper. A watcher on the background link could call it later.
+
 ## Extras on their own
 
 The five flags are the same five extras that `./extras` turns on and off one by one, without touching the theme
@@ -343,7 +391,7 @@ needs no download; `uninstall.sh` removes them.
 
 ## Update
 
-`git pull && ./install.sh` (with the same flags), then `omarchy theme set omadows` again to load it. (`omarchy theme set` on the
+`git pull && ./install.sh` (with the same flags), then `omarchy theme set omadows` again to load it (an accent you set with [`./accent`](#accent) is kept). (`omarchy theme set` on the
 theme in use also moves to its next wallpaper.)
 
 ## Undo
@@ -376,7 +424,7 @@ the theme), but never switched on or off by omadows. `lua/omadows_keys.lua` hold
 ## Testing
 
 `scripts/check` runs in a few seconds and needs no compositor: Lua syntax, unit tests of both Lua modules against
-a mock of Hyprland, palette and contrast checks, wallpaper sizes, the terminal files against Omarchy's own
+a mock of Hyprland, palette and contrast checks, the accent colour logic on small ImageMagick pictures (`tests/accent_test.py`) and `./accent` in scratch homes with a stub refresh, wallpaper sizes, the terminal files against Omarchy's own
 templates, and install / reinstall / refuse-foreign / uninstall in scratch homes, `--appearance` included (fake
 pinned archives, a stub `gsettings`, `curl` and `hyprctl`; no network) and `--taskbar` and `--topbar` (a fixture `shell.json`) and `--switcher` (stub `omarchy` and `omarchy-shell`), the Alt+Tab keys against the mock
 and the switcher's logic under Node (`tests/switcher_model.test.js`). It never touches your real `~/.config`,
