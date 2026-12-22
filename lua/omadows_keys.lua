@@ -18,7 +18,7 @@
 --
 -- The displaced actions get a key of their own: cycling the workspace layout moves to Super+Shift+L
 -- (Super+Alt+L still goes back), input language to Super+Alt+I (Super+Shift+I still goes back),
--- agent dialogue to Super+Alt+D. A key that your own ~/.config/hypr/bindings.lua binds is left to you.
+-- agent dialogue to Super+Alt+D. A key that your own ~/.config/hypr/bindings.lua binds is left to you (a commented-out line does not count).
 
 local M = {}
 
@@ -97,6 +97,52 @@ local function read(path)
   local text = file:read("a") or ""
   file:close()
   return text
+end
+
+-- The text of a Lua file without its comments: `-- ...` to the end of the line (also after code) and long comments
+-- `--[[ ... ]]` / `--[==[ ... ]==]`. String contents stay, quoted or long-bracket ("--" inside a string is text), so a
+-- bind written as code still counts and one the owner commented out does not.
+local function strip_comments(text)
+  local out, pos, len = {}, 1, #text
+  local function long_open(at) -- "[", "="*, "[" at `at`: the level, and where the body starts
+    local equals = text:match("^%[(=*)%[", at)
+    return equals and #equals, equals and at + #equals + 2
+  end
+  local function long_close(level, from) -- the end of a long bracket body that starts at `from` (len + 1 when unclosed)
+    local _, stop = text:find("]" .. string.rep("=", level) .. "]", from, true)
+    return stop or len
+  end
+  while pos <= len do
+    local c = text:sub(pos, pos)
+    if c == "-" and text:sub(pos + 1, pos + 1) == "-" then
+      local level, body = long_open(pos + 2)
+      if level then
+        pos = long_close(level, body) + 1
+      else
+        pos = (text:find("\n", pos, true) or len + 1) -- the newline itself stays: lines keep apart
+      end
+      out[#out + 1] = " "
+    elseif c == '"' or c == "'" then
+      local stop = pos + 1
+      while stop <= len do
+        local d = text:sub(stop, stop)
+        if d == "\\" then stop = stop + 1 elseif d == c or d == "\n" then break end
+        stop = stop + 1
+      end
+      out[#out + 1] = text:sub(pos, stop)
+      pos = stop + 1
+    elseif c == "[" and long_open(pos) then
+      local level, body = long_open(pos)
+      local stop = long_close(level, body)
+      out[#out + 1] = text:sub(pos, stop)
+      pos = stop + 1
+    else
+      local stop = text:find("[-\"'%[]", pos + 1) or len + 1
+      out[#out + 1] = text:sub(pos, stop - 1)
+      pos = stop
+    end
+  end
+  return table.concat(out)
 end
 
 -- "SUPER + SHIFT + S" and "super+shift+s" are the same chord.
@@ -327,7 +373,7 @@ function M.apply()
   super_tap.stop()
   local config = config_home()
   if file_exists(config .. "/omadows/no-keys") then return end
-  M.user_binds = squash(read(config .. "/hypr/bindings.lua"))
+  M.user_binds = squash(strip_comments(read(config .. "/hypr/bindings.lua"))) -- a commented-out bind is not yours
 
   take("SUPER + E", "Files", { omarchy = "files" })
   take("ALT + F4", "Close window", hl.dsp.window.close())

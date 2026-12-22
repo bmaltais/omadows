@@ -70,7 +70,7 @@ no Windows keys, with the colours only.
 | Super+Down | Restore a maximized floating window, else minimize it | Move focus |
 
 Tiled windows keep Omarchy's focus keys on the arrows. Omarchy's own Super+Q and Super+W still close.
-A key that your own `~/.config/hypr/bindings.lua` already binds is left to you: omadows skips it. To keep
+A key that your own `~/.config/hypr/bindings.lua` already binds is left to you: omadows skips it (a commented-out line is not a bind). To keep
 Omarchy's keys altogether, make an empty file:
 
 ```bash
