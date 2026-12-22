@@ -36,15 +36,15 @@ done
 ((${#ours[@]} > 0)) || echo "uninstall: no omadows themes in $dest"
 rm -f "$state/previous-theme" "$state/accent.json"   # the themes, with the accent written in them, are gone
 
-# The extras (install.sh --floating, --taskview, --taskbar, --switcher, --appearance), each back to what it was: see ./extras.
+# The extras (install.sh --floating, --taskview, --taskbar, --switcher, --appearance, --sounds), each back to what it was: see ./extras.
 "$here/extras" off all
 rm -f "$state/taskbar-memory.json"   # the memory of tweaks omadows kept before omalook took it over (omadows#16)
 # What --appearance fetched (extras off leaves it, so that turning it on again needs no download), and the state.
 "$here/appearance/omadows-appearance" --remove-assets
 rmdir "$state" 2>/dev/null || true
 
-# The keys lived in the theme folders. Your no-keys and appearance-skip files, if you made them, are yours: they stay.
-for kept in no-keys appearance-skip; do
+# The keys lived in the theme folders. Your no-keys and appearance-skip files and sounds folder, if you made them, are yours: they stay.
+for kept in no-keys appearance-skip sounds; do
   if [[ -e ${XDG_CONFIG_HOME:-$HOME/.config}/omadows/$kept ]]; then
     echo "kept ${XDG_CONFIG_HOME:-$HOME/.config}/omadows/$kept (delete it to forget it)"
   fi

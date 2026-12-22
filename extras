@@ -7,6 +7,7 @@
 #   taskview    the Win+Tab Task View: the shell plugin omaview (its own repo), fetched at a pinned commit (taskview/omaview.conf)
 #   topbar      Omarchy's top bar without the network, bluetooth, audio and tray icons that StartBar's Quick Settings and tray overflow show
 #   switcher    the Alt+Tab window switcher (plugin-switcher/, a shell plugin)
+#   sounds      a short CC0 sound for each notification (a user service, sounds/omadows-sounds); Omarchy plays none itself
 # Usage: extras on [--refresh] NAME...|all     turn on; --refresh fetches the appearance assets again (install.sh does)
 #        extras off NAME...|all                turn off, and put the earlier values back; the themes stay
 #        extras status [NAME...]               one line per extra: "NAME off", "NAME on" (on, with no record of ours:
@@ -16,7 +17,7 @@
 #                                              tweaks of those keys per look (its README, "Your tweaks are remembered per look")
 #        extras previous-theme                 the theme install.sh recorded as the one to go back to (nothing if none)
 #        extras check NAME...                  refuse (exit 1) when a folder of ours belongs to somebody else; changes nothing
-# install.sh --floating|--appearance|--taskview|--taskbar|--topbar|--switcher call `extras on`, uninstall.sh calls `extras off all`, and
+# install.sh --floating|--appearance|--taskview|--taskbar|--topbar|--switcher|--sounds call `extras on`, uninstall.sh calls `extras off all`, and
 # omalook calls both. Each extra keeps its own record of the earlier values in ~/.local/state/omadows, once.
 set -eu
 
@@ -24,13 +25,15 @@ here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 state=${XDG_STATE_HOME:-$HOME/.local/state}/omadows
 marker=.omadows
 # taskview before taskbar: the taskbar preset adds StartBar's Task View button only once omaview is installed and enabled.
-all=(appearance floating taskview taskbar topbar switcher)
+all=(appearance floating taskview taskbar topbar switcher sounds)
 switcher_id=io.github.bmaltais.omadows-switcher
 switcher_dest=$HOME/.config/omarchy/plugins/$switcher_id
 taskview_id=io.github.bmaltais.omaview
 taskview_dest=$HOME/.config/omarchy/plugins/$taskview_id
 taskview_conf=${OMADOWS_TASKVIEW_CONF:-$here/taskview/omaview.conf}
 hook=$HOME/.config/omarchy/hooks/theme-set.d/omadows-appearance
+sounds_dest=${XDG_DATA_HOME:-$HOME/.local/share}/omadows/sounds
+sounds_unit=${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user/omadows-sounds.service
 appearance=$here/appearance/omadows-appearance
 
 usage() {
@@ -186,6 +189,61 @@ switcher_off() {
   omarchy plugin disable "$switcher_id" >/dev/null 2>&1 || true
   rm -rf "${switcher_dest:?}"
   echo "removed the Alt+Tab plugin $switcher_id"
+}
+
+# ---------------------------------------------------------------- sounds
+# Omarchy plays no sound for notifications. This copies sounds/omadows-sounds and its CC0 sound files to ~/.local/share/omadows/sounds
+# and runs it as the user service omadows-sounds, which watches the session bus for notifications. Both are ours when they hold our
+# marker (the unit's first line, a marker file in the folder). Your own files in ~/.config/omadows/sounds are never touched.
+sounds_check() {
+  [[ ! -e $sounds_dest || -f $sounds_dest/$marker ]] || refuse "$sounds_dest" folder
+  [[ ! -e $sounds_unit ]] || grep -qx '# omadows-sounds' "$sounds_unit" || refuse "$sounds_unit" "user service"
+}
+sounds_status() { [[ -f $sounds_unit ]] && grep -qx '# omadows-sounds' "$sounds_unit" && echo ours; }
+sounds_on() {
+  local stage
+  sounds_check
+  mkdir -p "$(dirname "$sounds_dest")" "$(dirname "$sounds_unit")"
+  stage=$(mktemp -d "$(dirname "$sounds_dest")/.sounds.XXXXXX")
+  chmod 755 "$stage"
+  cp "$here"/sounds/omadows-sounds "$here"/sounds/*.ogg "$stage/"
+  echo "Installed by omadows extras on sounds. Turning it off or uninstall.sh removes this folder." >"$stage/$marker"
+  rm -rf "${sounds_dest:?}"
+  mv "$stage" "$sounds_dest"
+  cat >"$sounds_unit" <<UNIT
+# omadows-sounds
+# Installed by omadows extras on sounds; extras off sounds or uninstall.sh removes it.
+[Unit]
+Description=Omadows notification sounds
+After=graphical-session.target
+PartOf=graphical-session.target
+
+[Service]
+ExecStart=$sounds_dest/omadows-sounds run
+Restart=on-failure
+RestartSec=2
+
+[Install]
+WantedBy=graphical-session.target
+UNIT
+  echo "installed the notification sounds service omadows-sounds"
+  systemctl --user daemon-reload >/dev/null 2>&1 || true
+  if ! systemctl --user enable --now omadows-sounds.service >/dev/null 2>&1; then
+    echo "install: could not start it. Log in to a graphical session, then run: systemctl --user enable --now omadows-sounds.service" >&2
+  fi
+}
+sounds_off() {
+  # A unit or folder without our marker is somebody's own and stays.
+  if [[ -f $sounds_unit ]] && grep -qx '# omadows-sounds' "$sounds_unit"; then
+    systemctl --user disable --now omadows-sounds.service >/dev/null 2>&1 || true
+    rm -f "$sounds_unit"
+    systemctl --user daemon-reload >/dev/null 2>&1 || true
+    echo "removed the notification sounds service omadows-sounds"
+  fi
+  if [[ -f $sounds_dest/$marker ]]; then
+    rm -rf "${sounds_dest:?}"
+    rmdir "$(dirname "$sounds_dest")" 2>/dev/null || true
+  fi
 }
 
 # ---------------------------------------------------------------- appearance

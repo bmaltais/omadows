@@ -67,6 +67,15 @@ if grep -rliE 'segoe' --exclude='*.jpg' "$root/lua" "$root/themes" "$root/instal
   fail "Segoe is named in what ships"
 fi
 
+# ---- sounds: few, small, Ogg, and each one named in CREDITS.md with its licence (CC0)
+n=$(find "$root/sounds" -name '*.ogg' | wc -l)
+((n >= 1 && n <= 4)) || fail "sounds: expected 1 to 4 files, found $n"
+while read -r f; do
+  (($(stat -c %s "$f") < 61440)) || fail "$f is over 60 KB"
+  grep -q "$(basename "$f")" "$root/CREDITS.md" || fail "CREDITS.md does not list $(basename "$f")"
+  grep -q "$(sha256sum "$f" | cut -d' ' -f1)" "$root/CREDITS.md" || fail "CREDITS.md has no sha256 of $(basename "$f")"
+done < <(find "$root/sounds" -name '*.ogg')
+
 # ---- --appearance downloads: every pin is a commit or a release URL with a sha256, and CREDITS.md names its source
 while read -r name url sha _; do
   [[ -z $name || $name == \#* ]] && continue
@@ -96,11 +105,16 @@ if [[ -x $omarchy_path/bin/omarchy-theme-set-templates ]]; then
     home=$scratch/render-$name
     next=$home/.local/state/omarchy/current/next-theme
     mkdir -p "$next"
-    cp "$t/colors.toml" "$next/"
+    cp "$t/colors.toml" "$t/shell.notifications.toml" "$next/"
     env -i PATH="$omarchy_path/bin:/usr/bin" HOME="$home" OMARCHY_PATH="$omarchy_path" LANG=C.UTF-8 \
       omarchy-theme-set-templates >/dev/null 2>&1 || fail "$name: omarchy-theme-set-templates failed"
     diff <(grep -vE '^alpha=' "$t/foot.ini") "$next/foot.ini" >/dev/null ||
       fail "$name: foot.ini differs from Omarchy's template beyond alpha="
+    # shell.notifications.toml: Omarchy puts it in place of the [notifications] section of shell.toml, and only that section
+    diff <(grep -E '^[a-z-]+ *=' "$t/shell.notifications.toml" | tr -d ' ') \
+      <(awk '/^\[notifications\]/ {p=1; next} /^\[/ {p=0} p && /^[a-z-]+ *=/' "$next/shell.toml" | tr -d ' ') >/dev/null ||
+      fail "$name: [notifications] of the rendered shell.toml is not the one of shell.notifications.toml"
+    grep -q '^countdown' "$t/shell.notifications.toml" && fail "$name: shell.notifications.toml sets countdown, which must follow the accent"
     # ghostty.conf: the template, plus comments and Omadows' own two lines
     grep -vE '^(#|background-opacity|background-blur|$)' "$t/ghostty.conf" | diff - <(grep -v '^$' "$next/ghostty.conf") >/dev/null ||
       fail "$name: ghostty.conf has lines beyond Omarchy's template and Omadows' own"
@@ -122,12 +136,13 @@ grep -qE '^background-opacity = 0\.9[0-9]*$' "$root/themes/omadows/ghostty.conf"
 "$root/tests/switcher.sh" || failed=1
 "$root/tests/taskview.sh" || failed=1
 "$root/tests/extras.sh" || failed=1
+"$root/tests/sounds.sh" || failed=1
 command -v magick >/dev/null && { "$root/tests/accent.sh" || failed=1; }
 "$root/tests/dress.sh" || failed=1
 
 # ---- shell scripts
 if command -v shellcheck >/dev/null; then
-  shellcheck "$root/install.sh" "$root/uninstall.sh" "$root/extras" "$root/scripts/check" "$root/appearance/omadows-appearance" "$root/taskbar/omadows-taskbar" "$root/taskbar/omadows-topbar" "$root/scripts/switcher-dev" "$root/scripts/switcher-devkit.conf" "$root"/tests/*.sh || failed=1
+  shellcheck "$root/install.sh" "$root/uninstall.sh" "$root/extras" "$root/scripts/check" "$root/appearance/omadows-appearance" "$root/taskbar/omadows-taskbar" "$root/taskbar/omadows-topbar" "$root/sounds/omadows-sounds" "$root/scripts/switcher-dev" "$root/scripts/switcher-devkit.conf" "$root"/tests/*.sh || failed=1
 fi
 
 ((failed == 0)) && echo "check: ok" || echo "check: FAILED"

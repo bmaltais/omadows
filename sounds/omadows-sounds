@@ -1,0 +1,72 @@
+#!/bin/bash
+# omadows-sounds: a short sound for each notification Omarchy shows. Omarchy plays none itself.
+#   omadows-sounds run          watch the session bus for notifications and play a sound for each (what the service runs)
+#   omadows-sounds play EVENT   play one event's sound now: notification | critical
+# Sounds are looked up as $XDG_CONFIG_HOME/omadows/sounds/EVENT.{ogg,oga,wav,flac,mp3} first (yours), then the ones omadows
+# installed next to this script (CC0, see CREDITS.md). No file for an event, no sound. They are not Windows sounds.
+# Silent for: Do Not Disturb, Omarchy's own confirmations (volume, brightness, ...), transient and replaced notifications.
+# Not mirrored: Omarchy also silences a card under a fullscreen window; this plays its sound anyway.
+set -u
+
+here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
+mine=${XDG_CONFIG_HOME:-$HOME/.config}/omadows/sounds
+exts=(ogg oga wav flac mp3)
+
+# The service starts with the session's PATH; Omarchy's own commands may live elsewhere.
+command -v omarchy-shell >/dev/null || PATH=$PATH:${OMARCHY_PATH:-/usr/share/omarchy}/bin
+
+find_sound() { # find_sound EVENT: the path of the sound, or nothing
+  local dir ext
+  for dir in "$mine" "$here"; do
+    for ext in "${exts[@]}"; do
+      [[ -f $dir/$1.$ext ]] && { echo "$dir/$1.$ext"; return 0; }
+    done
+  done
+  return 1
+}
+
+play() { # play EVENT: starts the sound and returns at once
+  local file
+  file=$(find_sound "$1") || file=$(find_sound notification) || return 0
+  if command -v pw-play >/dev/null; then
+    pw-play "$file" >/dev/null 2>&1 &
+  elif command -v paplay >/dev/null; then
+    paplay "$file" >/dev/null 2>&1 &
+  elif command -v mpv >/dev/null; then
+    mpv --no-video --really-quiet "$file" >/dev/null 2>&1 &
+  elif command -v ffplay >/dev/null; then
+    ffplay -nodisp -autoexit -loglevel quiet "$file" >/dev/null 2>&1 &
+  fi
+  return 0
+}
+
+run() {
+  local line app replaces urgency transient last=0 now
+  # The match is the Notify call itself: app_name, replaces_id, icon, summary, body, actions, hints, timeout.
+  while read -r line; do
+    IFS=$'\t' read -r app replaces urgency transient < <(
+      jq -r '.payload.data as $d | [($d[0] | if . == "" then "-" else . end), $d[1], ($d[6].urgency.data // 1), ($d[6].transient.data // false)] | @tsv' <<<"$line" 2>/dev/null
+    ) || continue
+    [[ -n ${app:-} ]] || continue
+    [[ $app == omarchy-action || $replaces != 0 || $transient == true ]] && continue
+    # Two sounds within a second (a burst of cards) are one.
+    now=${EPOCHREALTIME/[.,]/}
+    ((now - last < 1000000)) && continue
+    [[ $(omarchy-shell notifications isDnd 2>/dev/null || true) == *on* ]] && continue
+    last=$now
+    if [[ $urgency == 2 ]]; then play critical; else play notification; fi
+  done < <(busctl --user monitor --json=short \
+    --match "type='method_call',interface='org.freedesktop.Notifications',member='Notify'" 2>/dev/null)
+  # busctl ended (the bus went away): the service starts it again.
+  return 1
+}
+
+case ${1:-} in
+  run) run ;;
+  play)
+    [[ ${2:-} == notification || ${2:-} == critical ]] || { echo "usage: omadows-sounds play notification|critical" >&2; exit 1; }
+    play "$2"
+    wait
+    ;;
+  *) echo "usage: omadows-sounds run | play notification|critical" >&2; exit 1 ;;
+esac

@@ -37,6 +37,28 @@ output that conflicts with this.
 | `themes/omadows-light/backgrounds/3-sky-mist.jpg` | Pale white and sky-blue glass and ribbons |
 | `themes/omadows-light/backgrounds/4-sand-silk.jpg` | Cream and champagne silk folds |
 
+## Sounds
+
+Two short notification sounds in `sounds/`, installed only by `./extras on sounds` (`install.sh --sounds`). **They are not
+Windows sounds**; omadows ships no Microsoft sound. Both are CC0 (public domain dedication), so nothing needs to be
+credited, and they are credited here anyway. They come from one pack and were not changed:
+
+- Pack: "UI Sound Effects (Button Clicks, User Feedback, Notifications)" by Robin Lamb, OpenGameArt, published 2022-07-23,
+  licence CC0 as listed on the page: <https://opengameart.org/content/ui-sound-effects-button-clicks-user-feedback-notifications>
+- Download used (2026-12-22): <https://opengameart.org/sites/default/files/ui_ogg.zip> (`ui_ogg.zip`, 231,225 bytes,
+  sha256 `9e24099c1625f34077d890ed09e5351afb8025e51d80871e3c40e991c5fd991b`).
+- The pack page says its sounds come from the public-domain sample libraries VCSL (Versilian Community Sample Library,
+  CC0 1.0, <https://github.com/sgossner/VCSL>) and VSCO 2 CE (CC0-1.0, <https://github.com/sgossner/VSCO-2-CE>), some
+  tweaked by the author. Checked 2026-12-22: both repositories carry CC0-1.0 as their licence.
+
+| File | From the pack | Used for | sha256 |
+| --- | --- | --- | --- |
+| `sounds/notification.ogg` (19,098 bytes, 1.0 s) | `ui_ogg/Ding.ogg` | a notification | `bc69b15effae9314e8afb86229bb83acdab6afd79d552b786f53a4812d902980` |
+| `sounds/critical.ogg` (46,395 bytes, 2.0 s) | `ui_ogg/chimes.ogg` | a critical notification | `bb9c1826553beb87e47a534f9608a7dcd236614bb6194f4323d4661df81e895e` |
+
+Looked at and not used: the freedesktop sound theme (CC-BY-SA / GPL parts), Pixabay (its licence is not a clear
+redistribution licence) and Freesound (mostly CC-BY, which needs per-file credit).
+
 ## Code and ideas
 
 - The way these themes wrap Omarchy's workspace-mode `apply` to restyle its titlebars comes from
@@ -57,6 +79,10 @@ output that conflicts with this.
   not part of what ships.
 - The Win+Tab Task View is the shell plugin [bmaltais/omaview](https://github.com/bmaltais/omaview) (MIT, same author), a separate repo
   that `install.sh --taskview` fetches at the commit pinned in `taskview/omaview.conf`; none of it is copied here.
+- The notification toasts (`themes/*/shell.notifications.toml`) use the file mechanism of Omarchy's own theme system
+  (MIT, [omacom/omarchy](https://github.com/omacom-io/omarchy)); nothing of Omarchy's is copied or edited. The colours
+  are original, picked to read like Windows 11 toasts.
+- `sounds/omadows-sounds` is original code.
 - The palettes are original, chosen to feel like Windows 11's neutral surfaces and blue accent. They
   are not copied from Windows Terminal's schemes or from any Microsoft file.
 
@@ -86,6 +112,6 @@ file that ships.
 
 ## Not used
 
-No Microsoft wallpaper, font, icon, sound or logo. "Windows" and "Windows 11" appear only to say what
+No Microsoft wallpaper, font, icon, sound or logo (the two notification sounds above are CC0 sounds from a game-art pack). "Windows" and "Windows 11" appear only to say what
 the look is going for. Windows is a trademark of Microsoft; this project is not affiliated with, endorsed by
 or sponsored by Microsoft.

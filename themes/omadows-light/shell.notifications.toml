@@ -1,0 +1,10 @@
+# Omarchy's notification cards, drawn as a Windows 11 toast: Fluent card surface, one hairline border.
+# Omarchy replaces the [notifications] section of the generated shell.toml with this file (the name picks the section).
+# Left out on purpose, so they follow the theme: text (the foreground), countdown (the accent, which ./accent keeps in step
+# with the wallpaper). Corners follow Hyprland's rounding (8px here); the card's place (top right) and its time on screen
+# are Omarchy's.
+background       = "#fbfbfb"
+background-alpha = 1.0
+border           = "#000000"
+border-alpha     = 0.10
+border-width     = 1
