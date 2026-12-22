@@ -58,11 +58,16 @@ if ! plain "$new" || [[ -z $previous ]] || ! ours "$previous"; then
   exit 0
 fi
 
+# A newer pick supersedes this run (Omarchy runs hooks late, in a detached batch): leave it alone.
+still_current() { [[ $(cat "$HOME/.local/state/omarchy/current/theme.name" 2>/dev/null || true) == "$new" ]]; }
+still_current || exit 0
+
 # The look was on and a plain theme was picked: dress it, then switch to the dressed one.
 if ! "$here/dress" "$new" >&2; then
   say "could not dress $new; it stays as it is"
   exit 0
 fi
+still_current || exit 0
 remember "windows-$new"
 say "$new dressed as windows-$new; switching to it"
 OMADOWS_REDRESS=1 omarchy-theme-set "windows-$new" >&2 || say "could not set windows-$new; run: omarchy theme set windows-$new"

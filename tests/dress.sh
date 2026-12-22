@@ -279,11 +279,13 @@ grep -q 'mode = "dark"' "$themes/windows-loose/colors.toml" || fail "mode \"Ligh
 # ---- a crash leaves .windows-X.* folders: the next run removes the old ones, not a fresh one
 new_home h
 mk dusk "#1e222a" "#abb2bf" "#61afef"
-mkdir -p "$themes/.windows-dusk.crashed" "$themes/.windows-other.old.77" "$themes/.windows-fresh.abc"
-touch -d '2 hours ago' "$themes/.windows-dusk.crashed" "$themes/.windows-other.old.77"
+mkdir -p "$themes/.windows-dusk.ab3_x9kq" "$themes/.windows-other.old.77" "$themes/.windows-fresh.abc"
+mkdir -p "$themes/.windows-mine.notours"; touch -d "2 hours ago" "$themes/.windows-mine.notours"
+touch -d '2 hours ago' "$themes/.windows-dusk.ab3_x9kq" "$themes/.windows-other.old.77"
 run dusk >/dev/null 2>&1 || fail "dress with leftovers failed"
-{ [[ ! -e $themes/.windows-dusk.crashed && ! -e $themes/.windows-other.old.77 ]]; } || fail "a stale temporary folder was left"
+{ [[ ! -e $themes/.windows-dusk.ab3_x9kq && ! -e $themes/.windows-other.old.77 ]]; } || fail "a stale temporary folder was left"
 [[ -d $themes/.windows-fresh.abc ]] || fail "a fresh temporary folder (maybe a run in progress) was removed"
+[[ -d $themes/.windows-mine.notours ]] || fail "a user dot-folder was removed"; rm -rf "$themes/.windows-mine.notours"
 run --list | grep -q 'fresh' && fail "list: a temporary folder is listed as a dressed theme"
 
 # ---- the Lua modules of a dressed theme: flagged when old, refreshed on request (install.sh does)

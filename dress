@@ -189,9 +189,10 @@ def sweep_stale():
     """Remove the temporary folders (.windows-*) an earlier run left behind when it crashed."""
     if not THEMES.is_dir():
         return
+    ours = re.compile(rf"^\.{PREFIX}.+\.([a-z0-9_]{{8}}|old\.[0-9]+)$", re.I)  # mkdtemp stage / swap_in rollback names only
     for folder in THEMES.glob(f".{PREFIX}*"):
         try:
-            if is_dir(folder) and time.time() - folder.stat().st_mtime > STALE_SECONDS:
+            if ours.match(folder.name) and is_dir(folder) and time.time() - folder.stat().st_mtime > STALE_SECONDS:
                 shutil.rmtree(folder, ignore_errors=True)
         except OSError:
             pass
