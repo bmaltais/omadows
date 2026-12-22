@@ -78,6 +78,7 @@ diff <(jq -S --arg id "$id" --argjson k "$keys" '(.plugins[] | select(.id == $id
 for k in pins recentApps workspaceSections workspacePins showWorkspaceBadge previewWarpPointer focusFollowsMouse raiseOnFocus; do
   entry_has "$k" || fail "--taskbar: lost StartBar's $k"
 done
+entry_has startOnSuperTap && fail "--taskbar: set startOnSuperTap for a StartBar without SuperTap.lua (2.0.2)"
 [[ $(stat -c %a "$cfg") == 600 ]] || fail "--taskbar: changed the file's mode"
 [[ -z $(find "$home/.config/omarchy" -maxdepth 1 -name 'shell.json.*') ]] || fail "--taskbar: left a temporary file"
 [[ $(jq -c '.alignment' "$state/taskbar.json") == '{"present":true,"value":"left"}' ]] || fail "--taskbar: earlier alignment not recorded"
@@ -128,6 +129,67 @@ cp "$cfg" "$scratch/before"
 run "$root/uninstall.sh" >/dev/null 2>&1 || fail "entry gone: uninstall failed"
 cmp -s "$cfg" "$scratch/before" || fail "entry gone: shell.json changed"
 [[ ! -e $state ]] || fail "entry gone: left its state"
+
+# ---- a StartBar with SuperTap.lua also gets startOnSuperTap=true (omadows' own Super tap then stands down); put back like the rest
+with_supertap() { mkdir -p "$home/.config/omarchy/plugins/$id"; : >"$home/.config/omarchy/plugins/$id/SuperTap.lua"; }
+new_home e "$fixture"
+with_supertap
+cp "$cfg" "$scratch/original"
+run "$root/install.sh" --taskbar >"$scratch/out" 2>&1 || fail "supertap: --taskbar failed"
+[[ $(entry_get startOnSuperTap) == true ]] || fail "supertap: startOnSuperTap not true"
+[[ $(entry_get opacity) == 0.85 ]] || fail "supertap: the other preset keys are not set"
+[[ $(jq -c '.startOnSuperTap' "$state/taskbar.json") == '{"present":false}' ]] || fail "supertap: an absent startOnSuperTap not recorded as absent"
+grep -q 'startOnSuperTap=true' "$scratch/out" || fail "supertap: the message does not name startOnSuperTap"
+cp "$state/taskbar.json" "$scratch/record"; cp "$cfg" "$scratch/once"
+run "$root/install.sh" --taskbar >/dev/null 2>&1 || fail "supertap: --taskbar again failed"
+cmp -s "$state/taskbar.json" "$scratch/record" || fail "supertap twice: recorded the preset as the original"
+cmp -s "$cfg" "$scratch/once" || fail "supertap twice: shell.json differs"
+run "$root/extras" status taskbar | grep -q 'taskbar on ours' || fail "supertap: extras status does not say ours"
+run "$root/extras" off taskbar >/dev/null 2>&1 || fail "supertap: extras off taskbar failed"
+cmp -s "$cfg" "$scratch/original" || { fail "supertap: extras off: shell.json is not as it was"; diff "$scratch/original" "$cfg"; }
+[[ ! -e $state/taskbar.json ]] || fail "supertap: extras off: left its record"
+
+# an earlier value comes back: false stays false, true stays true
+for before in false true; do
+  new_home "f$before" "$(jq --arg id "$id" --argjson v "$before" '(.plugins[] | select(.id == $id)) += {startOnSuperTap: $v}' <<<"$fixture")"
+  with_supertap
+  cp "$cfg" "$scratch/original"
+  run "$root/install.sh" --taskbar >/dev/null 2>&1 || fail "supertap $before: --taskbar failed"
+  [[ $(entry_get startOnSuperTap) == true ]] || fail "supertap $before: not set to true"
+  run "$root/uninstall.sh" >/dev/null 2>&1 || fail "supertap $before: uninstall failed"
+  [[ $(entry_get startOnSuperTap) == "$before" ]] || fail "supertap $before: not put back"
+  cmp -s "$cfg" "$scratch/original" || fail "supertap $before: shell.json is not as it was"
+done
+
+# the owner turned it off since: left alone and reported
+new_home g "$fixture"
+with_supertap
+run "$root/install.sh" --taskbar >/dev/null 2>&1
+jq --arg id "$id" '(.plugins[] | select(.id == $id)) |= (.startOnSuperTap = false)' "$cfg" >"$cfg.new" && mv "$cfg.new" "$cfg"
+run "$root/uninstall.sh" >"$scratch/out" 2>&1 || fail "supertap changed since: uninstall failed"
+[[ $(entry_get startOnSuperTap) == false ]] || fail "supertap changed since: overwrote the owner's value"
+grep -q 'left startOnSuperTap alone' "$scratch/out" || fail "supertap changed since: not reported"
+
+# StartBar updated between two runs: the key is recorded when it is first set, and still comes back
+new_home h "$fixture"
+cp "$cfg" "$scratch/original"
+run "$root/install.sh" --taskbar >/dev/null 2>&1
+entry_has startOnSuperTap && fail "supertap update: set before StartBar had it"
+with_supertap
+run "$root/install.sh" --taskbar >/dev/null 2>&1 || fail "supertap update: second --taskbar failed"
+[[ $(entry_get startOnSuperTap) == true ]] || fail "supertap update: not set after the update"
+[[ $(jq -c '.alignment' "$state/taskbar.json") == '{"present":true,"value":"left"}' ]] || fail "supertap update: lost the first record"
+run "$root/uninstall.sh" >/dev/null 2>&1 || fail "supertap update: uninstall failed"
+cmp -s "$cfg" "$scratch/original" || { fail "supertap update: shell.json is not as it was"; diff "$scratch/original" "$cfg"; }
+
+# StartBar downgraded after the preset: the recorded key still comes back
+new_home i "$fixture"
+with_supertap
+cp "$cfg" "$scratch/original"
+run "$root/install.sh" --taskbar >/dev/null 2>&1
+rm -f "$home/.config/omarchy/plugins/$id/SuperTap.lua"
+run "$root/uninstall.sh" >/dev/null 2>&1 || fail "supertap downgrade: uninstall failed"
+cmp -s "$cfg" "$scratch/original" || fail "supertap downgrade: shell.json is not as it was"
 
 ((failed == 0)) && echo "taskbar tests: ok"
 exit "$failed"

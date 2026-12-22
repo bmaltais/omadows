@@ -359,6 +359,67 @@ do
   k.keys.clock = os.time
 end
 
+-- StartBar's own Super tap (startOnSuperTap in its shell.json entry, SuperTap.lua in the plugin): when on, omadows
+-- binds neither Super key and listens to nothing; anything else keeps omadows' tap
+local startbar_id = "io.github.bmaltais.startbar"
+local function startbar_shell(entry_fields, extra)
+  write("omarchy/shell.json", '{ "bar": { "layout": { "left": [ {"id": "' .. startbar_id .. '", "startOnSuperTap": false} ] } },\n'
+    .. '  "plugins": [ {"id": "x", "note": "a \\"quoted\\" \\u00e9 [ ] { }", "n": -1.5e3}, '
+    .. '{"id": "' .. startbar_id .. '"' .. entry_fields .. '} ' .. (extra or "") .. '] }')
+end
+local function chord_unbound_in(kk, part) for _, u in ipairs(kk.unbinds) do if u:find(part, 1, true) then return true end end return false end
+local function tap_state(label, want_tap)
+  local kk = keys_world(); run(kk)
+  local has = disp(kk, "SUPER + Super_L") ~= nil and disp(kk, "SUPER + Super_R") ~= nil
+  local none = disp(kk, "SUPER + Super_L") == nil and disp(kk, "SUPER + Super_R") == nil
+  expect("startbar tap: " .. label, want_tap and has and #kk.subs == 1 and next(kk.raw) ~= nil
+    or not want_tap and none and #kk.subs == 0 and next(kk.raw) == nil)
+  local unbound_super = chord_unbound_in(kk, "Super_")
+  expect("startbar tap: " .. label .. ": Super keys " .. (want_tap and "taken from Omarchy" or "left alone"), unbound_super == want_tap)
+  expect("startbar tap: " .. label .. ": Super+D is still StartBar's", disp(kk, "SUPER + D") ~= nil)
+  return kk
+end
+local supertap_lua = "omarchy/plugins/" .. startbar_id .. "/SuperTap.lua"
+write(supertap_lua, "")
+startbar_shell(', "startOnSuperTap": true')
+tap_state("setting true: no Super binds, no listener, no mouse twins", false)
+startbar_shell(', "startOnSuperTap": true', ', {"id": "y", "startOnSuperTap": false}')
+tap_state("setting true, with entries after it", false)
+startbar_shell(', "startOnSuperTap" : true, "z": 1')
+tap_state("setting true, other spacing and keys", false)
+write("omarchy/shell.json", '{"plugins":[{"id":"' .. startbar_id .. '","startOnSuperTap":true}]}')
+tap_state("setting true, minified", false)
+startbar_shell(', "startOnSuperTap": false')
+tap_state("setting false: omadows' tap", true)
+startbar_shell("")
+tap_state("setting absent: omadows' tap", true)
+startbar_shell(', "startOnSuperTap": "true"')
+tap_state("setting a string: omadows' tap", true)
+startbar_shell(', "startOnSuperTap": 1')
+tap_state("setting a number: omadows' tap", true)
+write("omarchy/shell.json", '{ "bar": {"layout": {"left": [ {"id": "' .. startbar_id .. '", "startOnSuperTap": true} ] } }, "plugins": [] }')
+tap_state("true only in the bar layout, not the plugins list: omadows' tap", true)
+write("omarchy/shell.json", '{ "plugins": [ {"id": "other", "startOnSuperTap": true} ] }')
+tap_state("true on another plugin's entry: omadows' tap", true)
+write("omarchy/shell.json", '{ "plugins": [ {"id": "' .. startbar_id .. '", "startOnSuperTap": true} ')
+tap_state("truncated shell.json: omadows' tap", true)
+write("omarchy/shell.json", 'not json {"id": "' .. startbar_id .. '", "startOnSuperTap": true}')
+tap_state("shell.json not JSON: omadows' tap", true)
+write("omarchy/shell.json", '{"plugins":[{"id":"' .. startbar_id .. '","startOnSuperTap":true}]} trailing')
+tap_state("shell.json with trailing text: omadows' tap", true)
+write("omarchy/shell.json", "")
+tap_state("empty shell.json: omadows' tap", true)
+remove("omarchy/shell.json")
+tap_state("no shell.json: omadows' tap", true)
+startbar_shell(', "startOnSuperTap": true')
+remove(supertap_lua)
+tap_state("setting true but a StartBar without SuperTap.lua (2.0.2): omadows' tap", true)
+write(supertap_lua, "")
+write("hypr/bindings.lua", 'o.bind("SUPER + Super_L", "Menu", "x")\n')
+tap_state("setting true and the user's own Super_L: no tap of ours either", false)
+remove("hypr")
+remove("omarchy/shell.json"); remove(supertap_lua)
+
 -- a key the user binds in bindings.lua is theirs, and what it displaced is not moved either
 write("hypr/bindings.lua", 'o.bind("super + d", "Show desktop", "x")\n-- o.bind("SUPER+L", ...)\n')
 k = keys_world(); run(k)

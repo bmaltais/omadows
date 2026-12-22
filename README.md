@@ -20,7 +20,7 @@ omadows uses no Microsoft wallpaper, font, icon, sound or logo; the name only sa
 - **Inside apps** (opt-in, `--appearance`): a Fluent GTK theme, Win11-style icons, a white Fluent cursor and the
   Selawik UI font. See [Inside apps](#inside-apps).
 - **Taskbar** (opt-in, `--taskbar`): [StartBar](https://github.com/bmaltais/StartBar) set up like the Windows 11
-  taskbar, and a tap of Super for its Start menu. See [Taskbar](#taskbar).
+  taskbar, and a tap of Super for its Start menu (Omadows' or StartBar's own). See [Taskbar](#taskbar).
 - **Alt+Tab** (opt-in, `--switcher`): a Windows 11-style window switcher, a card with one tile per window, in place
   of Omarchy's blind focus cycling. See [Alt+Tab](#alttab).
 - **Keys**: see below.
@@ -84,7 +84,7 @@ uninstalling removes them.
 
 `./install.sh --taskbar` needs [StartBar](https://github.com/bmaltais/StartBar), enabled in Omarchy's shell, and
 `jq`. It sets these keys in StartBar's entry (`io.github.bmaltais.startbar`) of `~/.config/omarchy/shell.json`
-and no others (key names and types as in StartBar's `docs/SETTINGS.md`):
+and no others (nine with a StartBar that has the Super tap; key names and types as in StartBar's `docs/SETTINGS.md`):
 
 | Key | Value | Why |
 | --- | --- | --- |
@@ -96,6 +96,7 @@ and no others (key names and types as in StartBar's `docs/SETTINGS.md`):
 | `snapLayouts` | `true` | snap layouts in a window's menu, and Super+Z |
 | `startHoverOpen` | `false` | the Start menu opens on a click (or a tap of Super), not by hovering |
 | `opacity` | `0.85` | a hint of see-through |
+| `startOnSuperTap` | `true` | StartBar opens Start on a tap of Super itself (only where the installed StartBar has the setting, see below) |
 
 Your pins, workspace sections, focus-follows-mouse and every other key, and every other plugin, stay as they are. It
 never creates `shell.json` or StartBar's entry: if either is missing it says so and does nothing. The file is
@@ -109,6 +110,22 @@ used (Omadows adds a transparent, non-consuming twin of Omarchy's move, resize a
 the hold); or the active window is at another position or size than when Super went down (a backstop for a drag or resize
 whatever bind did it). A bare tap, even with the pointer moved, still opens Start. This
 part is a key, so it comes with the themes (no flag), not with `--taskbar`; the no-keys file turns it off.
+
+**Who implements the tap.** Newer StartBar versions (with `SuperTap.lua` in the plugin folder) can do the same tap
+themselves, from its `startOnSuperTap` setting (off by default; its `docs/keyboard.md` has the contract). Two taps
+would toggle Start twice, so there is only ever one:
+
+- `startOnSuperTap` is `true` in StartBar's entry of `shell.json`: StartBar's tap. Each time Hyprland loads its config
+  the themes read the setting and then bind neither Super key and listen to no key events or Super+mouse chords for the
+  tap. (Super+D, Show desktop, stays Omadows'.) Anything unclear (no `shell.json`, not JSON, no StartBar entry, a value
+  other than `true`) counts as off.
+- Otherwise (setting off or absent, StartBar older than the setting such as 2.0.2, or no StartBar plugin folder
+  with `SuperTap.lua`): Omadows' own tap, as above.
+
+`--taskbar` (`./extras on taskbar`) sets `startOnSuperTap` to `true` only when the installed StartBar has
+`SuperTap.lua`, so StartBar's tap is the one in use; with an older StartBar the key is not touched and Omadows' tap
+keeps working. A change of the setting takes effect at the next Hyprland config reload (until then the tap that was
+loaded keeps working; nothing fires twice).
 
 **Undo.** The first `--taskbar` records each key's earlier value, or that it was absent, in
 `~/.local/state/omadows/taskbar.json`; running it again does not record the preset as the original.

@@ -7,7 +7,7 @@
 # font, fetched from GitHub at pinned, checksummed versions into ~/.local/share. It is applied while an Omadows
 # theme is active, and your own values come back when you leave it or run uninstall.sh.
 # --taskbar sets up StartBar like the Windows 11 taskbar (centred icons, clock, snap layouts, grouped windows,
-# 85% opacity, bottom edge) by setting eight keys of its entry in ~/.config/omarchy/shell.json; it never
+# 85% opacity, bottom edge) by setting eight keys (nine with a StartBar that has the Super tap) of its entry in ~/.config/omarchy/shell.json; it never
 # creates the file or the entry. Each earlier value is recorded and uninstall.sh puts it back.
 # --switcher installs the Alt+Tab window switcher (plugin-switcher/, a shell plugin) into ~/.config/omarchy/plugins and
 # enables it. The themes take Alt+Tab for it only while it is installed and enabled; uninstall.sh disables and removes it.

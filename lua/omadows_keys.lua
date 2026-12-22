@@ -5,7 +5,7 @@
 -- Skip all of it with an empty file ~/.config/omadows/no-keys.
 --
 --   Super+E             Files                      (new)
---   Super (tap)         Start menu                 (new; needs StartBar)
+--   Super (tap)         Start menu                 (new; needs StartBar; StartBar's own tap when its startOnSuperTap is on)
 --   Super+D             Show desktop               (replaces Omarchy's agent dialogue; needs StartBar)
 --   Super+L             Lock                       (replaces cycling the workspace layout)
 --   Super+I             Omarchy settings menu      (replaces switching input language)
@@ -119,6 +119,100 @@ end
 local function switcher_enabled(config, switcher)
   if not file_exists(config .. "/omarchy/plugins/" .. switcher.ID .. "/manifest.json") then return false end
   return squash(read(config .. "/omarchy/shell.json")):find(squash('"id":"' .. switcher.ID .. '"'), 1, true) ~= nil
+end
+
+-- A small JSON reader for shell.json (Lua has none here): objects, arrays, strings, numbers, true/false/null.
+-- Returns the value, or nil plus a message for anything it does not follow; callers treat that as "unknown".
+local function json_decode(text)
+  local pos = 1
+  local function fail(why) error("json: " .. why .. " at " .. pos, 0) end
+  local function skip() pos = text:find("[^ \t\r\n]", pos) or #text + 1 end
+  local value
+  local function str()
+    local out = {}
+    pos = pos + 1
+    while true do
+      local stop = text:find('["\\]', pos)
+      if not stop then fail("unterminated string") end
+      out[#out + 1] = text:sub(pos, stop - 1)
+      if text:sub(stop, stop) == '"' then pos = stop + 1; return table.concat(out) end
+      local esc = text:sub(stop + 1, stop + 1)
+      if esc == "u" then
+        local hex = text:match("^%x%x%x%x", stop + 2) or fail("bad escape")
+        local code = tonumber(hex, 16)
+        out[#out + 1] = code < 128 and string.char(code) or "?" -- only equality of ASCII keys matters here
+        pos = stop + 6
+      else
+        out[#out + 1] = ({ b = "\b", f = "\f", n = "\n", r = "\r", t = "\t", ['"'] = '"', ["\\"] = "\\", ["/"] = "/" })[esc] or fail("bad escape")
+        pos = stop + 2
+      end
+    end
+  end
+  local function collection(close, item)
+    pos = pos + 1
+    skip()
+    if text:sub(pos, pos) == close then pos = pos + 1; return end
+    while true do
+      skip(); item(); skip()
+      local c = text:sub(pos, pos)
+      pos = pos + 1
+      if c == close then return end
+      if c ~= "," then fail("expected , or " .. close) end
+    end
+  end
+  function value()
+    skip()
+    local c = text:sub(pos, pos)
+    if c == "{" then
+      local obj = {}
+      collection("}", function()
+        if text:sub(pos, pos) ~= '"' then fail("expected a key") end
+        local key = str()
+        skip()
+        if text:sub(pos, pos) ~= ":" then fail("expected :") end
+        pos = pos + 1
+        obj[key] = value()
+      end)
+      return obj
+    elseif c == "[" then
+      local arr = {}
+      collection("]", function() arr[#arr + 1] = value() end)
+      return arr
+    elseif c == '"' then return str()
+    end
+    for word, result in pairs({ ["true"] = true, ["false"] = false }) do
+      if text:sub(pos, pos + #word - 1) == word then pos = pos + #word; return result end
+    end
+    if text:sub(pos, pos + 3) == "null" then pos = pos + 4; return nil end
+    local number = text:match("^-?%d+%.?%d*[eE]?[+-]?%d*", pos)
+    if not number or number == "" then fail("unexpected character") end
+    pos = pos + #number
+    return tonumber(number) or fail("bad number")
+  end
+  local ok, result = pcall(function()
+    local top = value()
+    skip()
+    if pos <= #text then fail("trailing text") end
+    return top
+  end)
+  if ok then return result end
+  return nil, result
+end
+
+-- StartBar's own Super tap (its setting `startOnSuperTap`, docs/keyboard.md "For tools that bind the Super tap
+-- themselves"): when it is on in StartBar's entry of shell.json, StartBar binds the tap and Omadows binds neither Super
+-- key and listens to nothing, or Start would toggle twice. Anything unclear (no file, not JSON, no entry, any value
+-- but true) or a StartBar without SuperTap.lua (2.0.2 and older ignore the setting) keeps Omadows' own tap.
+local STARTBAR_ID = "io.github.bmaltais.startbar"
+
+local function startbar_taps_super(config)
+  if not file_exists(config .. "/omarchy/plugins/" .. STARTBAR_ID .. "/SuperTap.lua") then return false end
+  local shell = json_decode(read(config .. "/omarchy/shell.json"))
+  if type(shell) ~= "table" or type(shell.plugins) ~= "table" then return false end
+  for _, entry in ipairs(shell.plugins) do -- the plugins list only: bar.layout can name the same id
+    if type(entry) == "table" and entry.id == STARTBAR_ID then return entry.startOnSuperTap == true end
+  end
+  return false
 end
 
 -- The Super tap. A tap is the release of Super with nothing else done during the hold; this block decides
@@ -253,10 +347,12 @@ function M.apply()
       { "SUPER + ALT + D", "Agent dialogue", "omarchy-voice toggle" },
     })
     -- A tap of Super opens StartBar's Start menu, as in Windows. It is the release of the Super key itself.
+    -- Unless StartBar does it itself (its startOnSuperTap setting, above): then none of this.
     -- Being transparent, that bind runs after any chord too, so super_tap (above) decides whether the hold was
     -- one: another key, a Super+mouse bind, or the window moved. It does not consume the release: apps still
     -- see the key come up. A Super_L / Super_R in your own bindings.lua is yours.
-    for _, key in ipairs({ "Super_L", "Super_R" }) do
+    local startbar_taps = startbar_taps_super(config)
+    for _, key in ipairs(startbar_taps and {} or { "Super_L", "Super_R" }) do
       if not M.user_binds:find(squash(key), 1, true) then
         take("SUPER + " .. key, "Start menu", super_tap.open, nil,
           { release = true, transparent = true, non_consuming = true })

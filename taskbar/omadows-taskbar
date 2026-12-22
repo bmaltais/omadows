@@ -5,6 +5,9 @@
 # It edits only these keys of the entry whose id is io.github.bmaltais.startbar, in the plugins list of
 # ~/.config/omarchy/shell.json, and nothing else in the file. It never creates the file or the entry: with
 # either missing it says so and does nothing. Every write goes to a temporary file that then replaces shell.json.
+# Also startOnSuperTap=true (StartBar opens Start on a Super tap; omadows' own tap then stands down, see
+# lua/omadows_keys.lua), but only where the installed StartBar has SuperTap.lua: older ones (2.0.2) ignore the setting
+# and omadows' own tap must keep working there. Restore puts it back like the others.
 # Needs jq. Key names and types are the ones in StartBar's docs/SETTINGS.md and DockConfig.js.
 set -eu
 
@@ -12,7 +15,7 @@ id=io.github.bmaltais.startbar
 config=$HOME/.config/omarchy/shell.json
 state=${XDG_STATE_HOME:-$HOME/.local/state}/omadows
 record=$state/taskbar.json
-preset='{
+base_preset='{
   "alignment": "center",
   "position": "bottom",
   "autoHide": false,
@@ -22,6 +25,16 @@ preset='{
   "startHoverOpen": false,
   "opacity": 0.85
 }'
+
+supertap_file=$HOME/.config/omarchy/plugins/$id/SuperTap.lua
+
+# The keys apply sets: the taskbar ones, plus startOnSuperTap where this StartBar has it.
+# (without jq, usable below stops the run before either is used)
+full_preset=$base_preset preset=$base_preset
+if command -v jq >/dev/null; then
+  full_preset=$(jq -c '. + {startOnSuperTap: true}' <<<"$base_preset")
+  [[ -f $supertap_file ]] && preset=$full_preset
+fi
 
 say() { echo "taskbar: $*"; }
 
@@ -59,14 +72,14 @@ apply() {
     say "StartBar ($id) is not in $config; enable it first, then run this again. Leaving it alone."
     exit 0
   fi
-  # The first run records what the entry had; a second run must not record the preset as the original.
-  if [[ ! -f $record ]]; then
-    mkdir -p "$state"
-    jq --arg id "$id" --argjson p "$preset" "$index as \$i | .plugins[\$i] as \$e
-      | reduce (\$p | keys[]) as \$k ({}; .[\$k] = (\$e | if has(\$k) then {present: true, value: .[\$k]} else {present: false} end))" \
-      "$config" >"$record.tmp"
-    mv "$record.tmp" "$record"
-  fi
+  # What the entry had is recorded once per key: a second run must not record the preset as the original, and a key
+  # the first run did not set (startOnSuperTap, before StartBar was updated) is recorded when it first is.
+  mkdir -p "$state"
+  [[ -f $record ]] || echo '{}' >"$record"
+  jq --arg id "$id" --argjson p "$preset" --slurpfile s "$record" "$index as \$i | .plugins[\$i] as \$e
+    | \$s[0] + reduce (\$p | keys[] | select(. as \$k | \$s[0] | has(\$k) | not)) as \$k ({}; .[\$k] = (\$e | if has(\$k) then {present: true, value: .[\$k]} else {present: false} end))" \
+    "$config" >"$record.tmp"
+  mv "$record.tmp" "$record"
   rewrite --arg id "$id" --argjson p "$preset" "$index as \$i | .plugins[\$i] += \$p"
   say "StartBar set up like the Windows 11 taskbar: $(jq -r 'to_entries | map("\(.key)=\(.value)") | join(", ")' <<<"$preset")"
 }
@@ -79,14 +92,17 @@ restore() {
     rm -f "$record"
     return 0
   fi
+  # Only the keys that were recorded (the preset may have grown or shrunk since), at the values apply gave them.
+  local recorded
+  recorded=$(jq -c --argjson full "$full_preset" '. as $s | $full | with_entries(select(.key as $k | $s | has($k)))' "$record")
   # Keys the owner changed since are theirs: reported, not touched.
-  jq -r --arg id "$id" --argjson p "$preset" --slurpfile s "$record" "$index as \$i | .plugins[\$i] as \$e | \$s[0] as \$s
+  jq -r --arg id "$id" --argjson p "$recorded" --slurpfile s "$record" "$index as \$i | .plugins[\$i] as \$e | \$s[0] as \$s
     | \$p | keys[] as \$k
     | select(((\$e | has(\$k)) and \$e[\$k] == \$p[\$k]) | not)
     | select((\$s[\$k] | if .present then (\$e | has(\$k) and .[\$k] == \$s[\$k].value) else (\$e | has(\$k) | not) end) | not)
     | \"left \\(\$k) alone: it is now \\(\$e | if has(\$k) then .[\$k] | tojson else \"unset\" end), not the value omadows set\"" \
     "$config" | while read -r line; do say "$line"; done
-  rewrite --arg id "$id" --argjson p "$preset" --slurpfile s "$record" "$index as \$i | \$s[0] as \$s
+  rewrite --arg id "$id" --argjson p "$recorded" --slurpfile s "$record" "$index as \$i | \$s[0] as \$s
     | .plugins[\$i] |= (reduce (\$p | keys[]) as \$k (.;
         if has(\$k) and .[\$k] == \$p[\$k] then (if \$s[\$k].present then .[\$k] = \$s[\$k].value else del(.[\$k]) end) else . end))"
   rm -f "$record"
