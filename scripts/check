@@ -98,10 +98,11 @@ grep -qE '^background-opacity = 0\.9[0-9]*$' "$root/themes/omadows/ghostty.conf"
 "$root/tests/appearance.sh" || failed=1
 "$root/tests/taskbar.sh" || failed=1
 "$root/tests/switcher.sh" || failed=1
+"$root/tests/extras.sh" || failed=1
 
 # ---- shell scripts
 if command -v shellcheck >/dev/null; then
-  shellcheck "$root/install.sh" "$root/uninstall.sh" "$root/scripts/check" "$root/appearance/omadows-appearance" "$root/taskbar/omadows-taskbar" "$root/scripts/switcher-dev" "$root/scripts/switcher-devkit.conf" "$root"/tests/*.sh || failed=1
+  shellcheck "$root/install.sh" "$root/uninstall.sh" "$root/extras" "$root/scripts/check" "$root/appearance/omadows-appearance" "$root/taskbar/omadows-taskbar" "$root/scripts/switcher-dev" "$root/scripts/switcher-devkit.conf" "$root"/tests/*.sh || failed=1
 fi
 
 ((failed == 0)) && echo "check: ok" || echo "check: FAILED"

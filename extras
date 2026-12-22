@@ -1,0 +1,167 @@
+#!/bin/bash
+# The opt-in extras of the Omadows look, one name each, turned on and off on their own:
+#   floating    new windows float (Windows-style titlebars, drag, snap); the earlier workspace layout comes back on off
+#   appearance  a Fluent GTK theme, Win11 icons, a Fluent cursor and the Selawik font, applied while an Omadows theme is active
+#   taskbar     StartBar set up like the Windows 11 taskbar
+#   switcher    the Alt+Tab window switcher (plugin-switcher/, a shell plugin)
+# Usage: extras on [--refresh] NAME...|all     turn on; --refresh fetches the appearance assets again (install.sh does)
+#        extras off NAME...|all                turn off, and put the earlier values back; the themes stay
+#        extras status [NAME...]               one line per extra: "NAME on" or "NAME off"
+#        extras check NAME...                  refuse (exit 1) when a folder of ours belongs to somebody else; changes nothing
+# install.sh --floating|--appearance|--taskbar|--switcher call `extras on`, uninstall.sh calls `extras off all`, and
+# omalook calls both. Each extra keeps its own record of the earlier values in ~/.local/state/omadows, once.
+set -eu
+
+here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
+state=${XDG_STATE_HOME:-$HOME/.local/state}/omadows
+marker=.omadows
+all=(appearance floating taskbar switcher)
+switcher_id=io.github.bmaltais.omadows-switcher
+switcher_dest=$HOME/.config/omarchy/plugins/$switcher_id
+hook=$HOME/.config/omarchy/hooks/theme-set.d/omadows-appearance
+appearance=$here/appearance/omadows-appearance
+
+usage() {
+  echo "usage: extras on [--refresh] NAME...|all | off NAME...|all | status [NAME...] | check NAME..." >&2
+  echo "names: ${all[*]}" >&2
+  exit 1
+}
+
+refuse() { # refuse WHAT KIND
+  echo "install: $1 exists and is not an omadows $2; not touching it." >&2
+  echo "install: move or rename it, then run this again." >&2
+  exit 1
+}
+
+# ---------------------------------------------------------------- floating
+floating_check() { :; }
+floating_status() { [[ -f $state/previous-layout ]]; }
+floating_on() {
+  local previous_layout
+  previous_layout=$(omarchy-hyprland-workspace-layout-default 2>/dev/null || true)
+  if [[ -z $previous_layout ]]; then
+    echo "install: could not read the workspace layout; leaving it alone." >&2
+    return 0
+  fi
+  mkdir -p "$state"
+  # Keep the first recorded layout: running this twice must not record "floating" as the original.
+  [[ -f $state/previous-layout ]] || echo "$previous_layout" >"$state/previous-layout"
+  omarchy-hyprland-workspace-layout-default floating || echo "install: could not set the floating layout." >&2
+}
+floating_off() {
+  local previous_layout
+  [[ -f $state/previous-layout ]] || return 0
+  previous_layout=$(cat "$state/previous-layout")
+  if omarchy-hyprland-workspace-layout-default "$previous_layout"; then
+    echo "workspace layout back to $previous_layout"
+    rm -f "$state/previous-layout"
+  else
+    echo "uninstall: could not set the layout back to $previous_layout; run: omarchy hyprland workspace layout default $previous_layout" >&2
+  fi
+}
+
+# ---------------------------------------------------------------- taskbar
+taskbar_check() { :; }
+taskbar_status() { [[ -f $state/taskbar.json ]]; }
+taskbar_on() { "$here/taskbar/omadows-taskbar" apply; }
+taskbar_off() { "$here/taskbar/omadows-taskbar" restore || echo "uninstall: could not put StartBar's settings back; see above." >&2; }
+
+# ---------------------------------------------------------------- switcher
+switcher_check() { [[ ! -e $switcher_dest || -f $switcher_dest/$marker ]] || refuse "$switcher_dest" plugin; }
+switcher_status() { [[ -f $switcher_dest/$marker ]]; }
+switcher_on() {
+  local stage
+  switcher_check
+  # Copied through a staging folder, so a plugin being reloaded never sees half of it.
+  mkdir -p "$(dirname "$switcher_dest")"
+  stage=$(mktemp -d "$(dirname "$switcher_dest")/.$switcher_id.XXXXXX")
+  chmod 755 "$stage"
+  cp -R "$here/plugin-switcher/." "$stage/"
+  echo "Installed by omadows install.sh --switcher. Reinstalling replaces this folder; uninstall.sh removes it." >"$stage/$marker"
+  rm -rf "${switcher_dest:?}"
+  mv "$stage" "$switcher_dest"
+  echo "installed the Alt+Tab plugin $switcher_id"
+  # The running shell has to know the new folder before it can enable it. Both are best effort: with no shell running,
+  # enable it later with: omarchy plugin enable $switcher_id
+  omarchy-shell -q shell rescanPlugins >/dev/null 2>&1 || true
+  if omarchy plugin enable "$switcher_id"; then
+    echo "enabled it; the themes take Alt+Tab for it the next time one loads (omarchy theme set NAME)"
+  else
+    echo "install: could not enable it. Start the Omarchy shell, then run: omarchy plugin enable $switcher_id" >&2
+  fi
+}
+switcher_off() {
+  # The shell may not be running; the plugin is removed either way. A folder without our marker is somebody's own and stays.
+  [[ -f $switcher_dest/$marker ]] || return 0
+  omarchy plugin disable "$switcher_id" >/dev/null 2>&1 || true
+  rm -rf "${switcher_dest:?}"
+  echo "removed the Alt+Tab plugin $switcher_id"
+}
+
+# ---------------------------------------------------------------- appearance
+appearance_check() {
+  # The hook file is Omarchy's way to run something after a theme switch. One that is not ours stays.
+  [[ ! -e $hook ]] || grep -qx '# omadows-appearance' "$hook" || refuse "$hook" hook
+}
+appearance_status() { [[ -f $hook ]] && grep -qx '# omadows-appearance' "$hook"; }
+appearance_on() {
+  local active dest=$HOME/.config/omarchy/themes
+  appearance_check
+  # The assets stay when this is switched off; they are fetched only when missing, or when --refresh asks (an update).
+  if ((refresh)) || ! "$appearance" --assets-installed; then
+    "$appearance" --install-assets "${OMADOWS_ASSETS_CONF:-$here/appearance/assets.conf}"
+  fi
+  "$appearance" --cursor-file on
+  mkdir -p "$(dirname "$hook")"
+  cp "$appearance" "$hook"
+  bash "$hook" --record
+  active=$(cat "$HOME/.local/state/omarchy/current/theme.name" 2>/dev/null || true)
+  if [[ -n $active && -f $dest/$active/$marker ]]; then
+    bash "$hook" "$active" && echo "applied the look for $active"
+  else
+    echo "The look is applied when you switch to an Omadows theme."
+  fi
+}
+appearance_off() {
+  # Your values back where they are still ours, then the hook goes. A hook that is not ours stays. The GTK theme, icons,
+  # cursor and font stay on disk (uninstall.sh removes them), so turning this on again needs no download.
+  "$appearance" --restore
+  "$appearance" --cursor-file off
+  if [[ -f $hook ]] && grep -qx '# omadows-appearance' "$hook"; then
+    rm -f "$hook"
+    echo "removed $hook"
+  fi
+}
+
+# ---------------------------------------------------------------- main
+valid() { local n; for n in "${all[@]}"; do [[ $n == "$1" ]] && return 0; done; return 1; }
+
+action=${1:-}
+[[ -n $action ]] || usage
+shift
+refresh=0
+if [[ $action == on && ${1:-} == --refresh ]]; then
+  refresh=1
+  shift
+fi
+names=()
+for arg in "$@"; do
+  if [[ $arg == all ]]; then
+    names+=("${all[@]}")
+  elif valid "$arg"; then
+    names+=("$arg")
+  else
+    echo "extras: unknown extra '$arg'" >&2
+    usage
+  fi
+done
+[[ $action == status && ${#names[@]} -eq 0 ]] && names=("${all[@]}")
+[[ $action == status || ${#names[@]} -gt 0 ]] || usage
+
+case $action in
+  check) for name in "${names[@]}"; do "${name}_check"; done ;;
+  on) for name in "${names[@]}"; do "${name}_check"; done; for name in "${names[@]}"; do "${name}_on"; done ;;
+  off) for name in "${names[@]}"; do "${name}_off"; done ;;
+  status) for name in "${names[@]}"; do if "${name}_status"; then echo "$name on"; else echo "$name off"; fi; done ;;
+  *) usage ;;
+esac

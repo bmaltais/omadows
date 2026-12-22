@@ -8,6 +8,8 @@
 #   omadows-appearance --record                remember the user's own values (once), before anything is changed
 #   omadows-appearance --restore               put the user's own values back, where Omadows' are still set
 #   omadows-appearance --remove-assets         delete what --install-assets installed, and the state
+#   omadows-appearance --assets-installed      exit 0 when every asset is there (nothing needs fetching)
+#   omadows-appearance --cursor-file on|off    tell the theme's Lua to use the cursor (on, assets must be there) or not (off)
 #
 # Why a hook: `omarchy theme set` rewrites gtk-theme and icon-theme (Adwaita) and the Qt icon theme on every
 # switch, and runs theme-set hooks after that. A hook is the one place that wins, and the one place that
@@ -290,11 +292,28 @@ remove_assets() {
   rmdir "$home_state/omadows" 2>/dev/null || true
 }
 
+assets_installed() {
+  local dir
+  while read -r dir; do
+    [[ -f $dir/$marker ]] || return 1
+  done < <(own_dirs)
+}
+
+cursor_file() { # cursor_file on|off: the file the theme's Lua reads at login
+  case ${1:-} in
+    on) assets_installed || return 1; mkdir -p "$state" && printf '%s\n' "$cursor_name" >"$state/cursor" ;;
+    off) rm -f "$state/cursor" ;;
+    *) echo "usage: omadows-appearance --cursor-file on|off" >&2; return 1 ;;
+  esac
+}
+
 case ${1:-} in
+  --assets-installed) assets_installed ;;
+  --cursor-file) cursor_file "${2:-}" ;;
   --install-assets) install_assets "${2:?usage: omadows-appearance --install-assets CONF}" ;;
   --record) if have_session; then record; fi ;;
   --restore) restore ;;
   --remove-assets) remove_assets ;;
-  "" | --*) echo "usage: omadows-appearance THEME | --install-assets CONF | --record | --restore | --remove-assets" >&2; exit 1 ;;
+  "" | --*) echo "usage: omadows-appearance THEME | --install-assets CONF | --record | --restore | --remove-assets | --assets-installed | --cursor-file on|off" >&2; exit 1 ;;
   *) apply "$1" ;;
 esac

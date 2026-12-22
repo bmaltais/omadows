@@ -11,6 +11,8 @@
 # creates the file or the entry. Each earlier value is recorded and uninstall.sh puts it back.
 # --switcher installs the Alt+Tab window switcher (plugin-switcher/, a shell plugin) into ~/.config/omarchy/plugins and
 # enables it. The themes take Alt+Tab for it only while it is installed and enabled; uninstall.sh disables and removes it.
+# --files-only installs the theme folders and nothing else: no extras, no hints. The extras are turned on and off
+# one by one with ./extras (these flags call it); omalook uses both.
 # (OMADOWS_ASSETS_CONF points at another pins file; the tests use it.)
 set -eu
 
@@ -18,13 +20,15 @@ floating=0
 appearance=0
 taskbar=0
 switcher=0
+files_only=0
 for arg in "$@"; do
   case $arg in
     --floating) floating=1 ;;
     --appearance) appearance=1 ;;
     --taskbar) taskbar=1 ;;
     --switcher) switcher=1 ;;
-    *) echo "usage: install.sh [--floating] [--appearance] [--taskbar] [--switcher]" >&2; exit 1 ;;
+    --files-only) files_only=1 ;;
+    *) echo "usage: install.sh [--floating] [--appearance] [--taskbar] [--switcher] | --files-only" >&2; exit 1 ;;
   esac
 done
 
@@ -32,8 +36,6 @@ here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 dest=$HOME/.config/omarchy/themes
 state=${XDG_STATE_HOME:-$HOME/.local/state}/omadows
 marker=.omadows
-switcher_id=io.github.bmaltais.omadows-switcher
-switcher_dest=$HOME/.config/omarchy/plugins/$switcher_id
 
 themes=()
 for dir in "$here"/themes/*/; do
@@ -49,11 +51,7 @@ for name in "${themes[@]}"; do
   fi
 done
 
-if ((switcher)) && [[ -e $switcher_dest && ! -f $switcher_dest/$marker ]]; then
-  echo "install: $switcher_dest exists and is not an omadows plugin; not touching it." >&2
-  echo "install: move or rename it, then run this again." >&2
-  exit 1
-fi
+((switcher)) && "$here/extras" check switcher
 
 mkdir -p "$dest"
 stage=
@@ -77,68 +75,34 @@ if [[ -n $active && ! -f $dest/$active/$marker ]]; then
   echo "$active" >"$state/previous-theme"
 fi
 
-hook=$HOME/.config/omarchy/hooks/theme-set.d/omadows-appearance
+if ((files_only)); then
+  exit 0
+fi
+
+# The extras, one script each (extras): on when asked for, otherwise a hint.
 if ((appearance)); then
-  # The hook file is Omarchy's way to run something after a theme switch. One that is not ours stays.
-  if [[ -e $hook ]] && ! grep -qx '# omadows-appearance' "$hook"; then
-    echo "install: $hook exists and is not omadows'; not touching it." >&2
-    exit 1
-  fi
-  "$here/appearance/omadows-appearance" --install-assets "${OMADOWS_ASSETS_CONF:-$here/appearance/assets.conf}"
-  mkdir -p "$(dirname "$hook")"
-  cp "$here/appearance/omadows-appearance" "$hook"
-  bash "$hook" --record
-  if [[ -n $active && -f $dest/$active/$marker ]]; then
-    bash "$hook" "$active" && echo "applied the look for $active"
-  else
-    echo "The look is applied when you switch to an Omadows theme."
-  fi
+  "$here/extras" on --refresh appearance
 else
   echo
   echo "For the look inside apps (GTK theme, icons, cursor, font), run: ./install.sh --appearance"
 fi
 
 if ((floating)); then
-  previous_layout=$(omarchy-hyprland-workspace-layout-default 2>/dev/null || true)
-  if [[ -z $previous_layout ]]; then
-    echo "install: could not read the workspace layout; leaving it alone." >&2
-  else
-    mkdir -p "$state"
-    # Keep the first recorded layout: running this twice must not record "floating" as the original.
-    [[ -f $state/previous-layout ]] || echo "$previous_layout" >"$state/previous-layout"
-    omarchy-hyprland-workspace-layout-default floating || echo "install: could not set the floating layout." >&2
-  fi
+  "$here/extras" on floating
 else
   echo
   echo "For Windows-style floating windows, run: ./install.sh --floating"
 fi
 
 if ((taskbar)); then
-  "$here/taskbar/omadows-taskbar" apply
+  "$here/extras" on taskbar
 else
   echo
   echo "For StartBar set up like the Windows 11 taskbar, run: ./install.sh --taskbar"
 fi
 
 if ((switcher)); then
-  # Copied through a staging folder, so a plugin being reloaded never sees half of it.
-  mkdir -p "$(dirname "$switcher_dest")"
-  stage=$(mktemp -d "$(dirname "$switcher_dest")/.$switcher_id.XXXXXX")
-  chmod 755 "$stage"
-  cp -R "$here/plugin-switcher/." "$stage/"
-  echo "Installed by omadows install.sh --switcher. Reinstalling replaces this folder; uninstall.sh removes it." >"$stage/$marker"
-  rm -rf "${switcher_dest:?}"
-  mv "$stage" "$switcher_dest"
-  stage=
-  echo "installed the Alt+Tab plugin $switcher_id"
-  # The running shell has to know the new folder before it can enable it. Both are best effort: with no shell running,
-  # enable it later with: omarchy plugin enable $switcher_id
-  omarchy-shell -q shell rescanPlugins >/dev/null 2>&1 || true
-  if omarchy plugin enable "$switcher_id"; then
-    echo "enabled it; the themes take Alt+Tab for it the next time one loads (omarchy theme set NAME)"
-  else
-    echo "install: could not enable it. Start the Omarchy shell, then run: omarchy plugin enable $switcher_id" >&2
-  fi
+  "$here/extras" on switcher
 else
   echo
   echo "For a Windows-style Alt+Tab window switcher, run: ./install.sh --switcher"

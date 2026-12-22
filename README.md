@@ -215,6 +215,21 @@ the install refuses to start over it.
 - The cursors and icons are Fluent and Win11 styles, not a copy of the Windows ones. They have no icon for some
   apps (Ghostty, btop); those keep Omarchy's or their own.
 
+## Extras on their own
+
+The four flags are the same four extras that `./extras` turns on and off one by one, without touching the theme
+folders:
+
+```bash
+./extras on floating taskbar      # or: appearance, switcher, all
+./extras off taskbar              # each puts its own earlier values back
+./extras status                   # one line per extra: "NAME on" or "NAME off"
+```
+
+`./install.sh --files-only` installs just the theme folders. `omalook` uses these two to switch the whole look in one
+step. Turning `appearance` off keeps the downloaded GTK theme, icons, cursor and font on disk, so turning it on again
+needs no download; `uninstall.sh` removes them.
+
 ## Update
 
 `git pull && ./install.sh` (with the same flags), then `omarchy theme set omadows` again to load it. (`omarchy theme set` on the
