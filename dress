@@ -367,7 +367,8 @@ def run_omarchy(*args):
     exe = shutil.which("omarchy")
     if exe is None:
         raise Refusal("`omarchy` is not on PATH.")
-    return subprocess.run([exe, *args], check=False).returncode == 0
+    # OMADOWS_REDRESS=1: the redress hook (if on) must not dress and switch behind this command's back; install does it once.
+    return subprocess.run([exe, *args], check=False, env={**os.environ, "OMADOWS_REDRESS": "1"}).returncode == 0
 
 
 def install(url, force_mode, accent, no_switch):

@@ -307,6 +307,7 @@ mkdir -p "$scratch/bin2"
 cat >"$scratch/bin2/omarchy" <<'STUB'
 #!/bin/bash
 echo "omarchy $*" >>"$HOME/omarchy-calls"
+echo "${OMADOWS_REDRESS:-unset}" >>"$HOME/omarchy-redress-env"
 if [[ "$1 $2" == "theme install" ]]; then
   [[ -n ${STUB_FAIL:-} ]] && exit 1
   [[ -n ${STUB_NOFOLDER:-} ]] && exit 0
@@ -353,6 +354,7 @@ new_home k
 active windows-dusk
 runi --install https://github.com/u/omarchy-frost-theme >"$scratch/out" 2>&1 || fail "install: failed: $(cat "$scratch/out")"
 [[ $(calls) == $'omarchy theme install https://github.com/u/omarchy-frost-theme\nomarchy theme set windows-frost' ]] || fail "install with the look on: wrong calls: $(calls)"
+[[ $(sort -u "$home/omarchy-redress-env") == 1 ]] || fail "install: the redress hook is not told to stand down (OMADOWS_REDRESS=1 on every omarchy call)"
 grep -q 'Contrast on the Fluent surface' "$scratch/out" || fail "install: no contrast report"
 grep -q 'Switched to windows-frost' "$scratch/out" || fail "install: the switch is not reported"
 grep -q 'Not switched' "$scratch/out" && fail "install: said not switched after switching"
