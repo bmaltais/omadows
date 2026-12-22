@@ -254,7 +254,8 @@ def dress(name, force_mode):
     for rule in adapted.rules:
         print(f"  - {rule}")
     stills = sum(1 for p, _ in plan if p.startswith("backgrounds/") and p.count("/") == 1)
-    print(f"Wallpapers: {len(plan)} linked ({stills} backgrounds, {len(plan) - stills} intros, loops or preview), none copied; their licence is {folder_name}'s.")
+    clips = sum(1 for p, _ in plan if "/intros/" in p or "/loops/" in p or p.startswith(("intros/", "loops/")))
+    print(f"Wallpapers: {len(plan)} linked ({stills} backgrounds, {clips} intro and loop clips, {len(plan) - stills - clips} preview), none copied; their licence is {folder_name}'s.")
     for item in skipped:
         print(f"  skipped: {item}")
     if not any(p.startswith("backgrounds/") and p.count("/") == 1 for p, _ in plan):

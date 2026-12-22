@@ -417,6 +417,48 @@ icons (`--appearance`) keep their blue, and so does any app that ignores Omarchy
 **Not built: a watcher.** Omarchy has no hook for a wallpaper change (`omarchy theme bg set` runs none), so the accent
 changes when you run the command, not when you pick a wallpaper. A watcher on the background link could call it later.
 
+## Dress any Omarchy theme (experimental)
+
+Words used here: a **theme** is an Omarchy theme (colours and wallpapers; Omarchy's word). The **look** is what Omadows
+adds on top (Windows shape, keys, titlebars). A **dressed theme** is an Omarchy theme rendered for the look:
+`windows-<theme>`. `./dress` makes one from any theme you have installed, for example from the marketplace
+([themes.omarchy.org](https://themes.omarchy.org/)):
+
+```bash
+omarchy theme install https://github.com/bjarneo/omarchy-frost-theme   # or any theme you already have
+./dress frost                 # writes ~/.config/omarchy/themes/windows-frost; switches nothing
+omarchy theme set windows-frost
+./dress frost --light         # the light Fluent surfaces whatever the theme's mode (--dark likewise)
+./dress --list                # dressed themes, with a note when the source changed, went away or lost a wallpaper
+./dress --remove frost        # deletes windows-frost, and only a folder this command made; never the active theme
+```
+
+**What changes, what stays.** Surfaces become the fixed Fluent neutrals of the theme's mode (a light theme gets the
+light ones). The theme's accent is kept and made readable the same way `./accent` does (4.5:1 on the surface, the
+selection 7:1 with the brightest text), its foreground is kept when it reads 7:1 (else the Fluent text), and its ANSI
+colours are kept as they are unless one is under 3:1 on the new surface, then only its lightness moves. A neon accent keeps
+its hue, with a capped selection saturation; a grey accent is kept when it reads. The command prints the contrast numbers and
+every rule that fired; `.dressed` in the folder records them, with the source theme, its git commit and the date.
+`colors.toml` is written from the parsed colours, never copied, because the shell, StartBar's `theme` colour scheme, the
+terminals and the app templates all read it. The look's `hyprland.lua`, `foot.ini`, `ghostty.conf` and Lua modules are
+written beside it, and the `.omadows` marker, so the accent, appearance and omalook all treat it as an Omadows theme
+(`./uninstall.sh` removes dressed themes too). The colour rules are in `colour/dress_colour.py`, the files in
+`colour/dress_files.py`; a test renders the shipped themes' terminal and Hyprland files from their palettes with the same code.
+
+**Licences: links only.** The wallpapers, intro and loop clips (`backgrounds/`, with its `intros/` and `loops/`) and the
+`preview.png` are per-file symlinks into the source theme's folder; nothing of a marketplace theme is copied into this
+repo or into the dressed theme, because their licences are the authors' (some say none). Only regular files are linked;
+a symlink in the source is skipped and named, never followed. So the dressed theme needs its source: remove the source
+and the wallpapers break (`./dress --list` says so). Nothing else of the source is carried: no Lua, no `shell.toml`, no
+terminal or app files, which could fight the look. It refuses a theme that is not installed, a `colors.toml` it cannot read
+(it names the key), a name with a path in it, an Omadows theme, and a `windows-<theme>` folder it did not make. It never runs
+`omarchy theme set`. Run it again after `omarchy theme update` to follow the source.
+
+**Not verified** (no desktop was driven): that a dressed theme loads in Hyprland, its titlebars and live accent changes;
+StartBar's `theme` colour scheme taking the colours; intro and loop clips through the links; the picker's name for
+`windows-<theme>`; and that `omarchy theme set` stages the wallpaper links (its script copies a user theme with `cp -r`, which keeps
+links; read, not run).
+
 ## Extras on their own
 
 The five flags are the same five extras that `./extras` turns on and off one by one, without touching the theme
@@ -475,7 +517,7 @@ the theme), but never switched on or off by omadows. `lua/omadows_keys.lua` hold
 ## Testing
 
 `scripts/check` runs in a few seconds and needs no compositor: Lua syntax, unit tests of both Lua modules against
-a mock of Hyprland, palette and contrast checks, the accent colour logic on small ImageMagick pictures (`tests/accent_test.py`) and `./accent` in scratch homes with a stub refresh, wallpaper sizes, the terminal files against Omarchy's own
+a mock of Hyprland, palette and contrast checks, the accent colour logic on small ImageMagick pictures (`tests/accent_test.py`) and `./accent` in scratch homes with a stub refresh, `./dress` (its colour rules in `tests/dress_test.py`; the command in scratch homes on fixture themes: odd palettes, refusals, a symlinked wallpaper, source Lua that must not be carried, idempotence), wallpaper sizes, the terminal files against Omarchy's own
 templates, and install / reinstall / refuse-foreign / uninstall in scratch homes, `--appearance` included (fake
 pinned archives, a stub `gsettings`, `curl` and `hyprctl`; no network) and `--taskbar` and `--topbar` (a fixture `shell.json`) and `--switcher` (stub `omarchy` and `omarchy-shell`), the Alt+Tab keys against the mock
 and the switcher's logic under Node (`tests/switcher_model.test.js`). It never touches your real `~/.config`,
