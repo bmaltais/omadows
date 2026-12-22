@@ -36,6 +36,10 @@ omadows uses no Microsoft wallpaper, font, icon, sound or logo; the name only sa
   fetches. See [Win+Tab](#wintab).
 - **Accent from the wallpaper** (a command, `./accent`): the accent colour follows the wallpaper, as Windows' automatic
   accent does. See [Accent](#accent).
+- **Notifications** (with the themes): Omarchy's notification cards in a Windows 11 toast's colours: a Fluent card surface
+  (`#2b2b2b` dark, `#fbfbfb` light), one hairline border, rounded corners, the accent on the timer. See [Notifications](#notifications).
+- **Sounds** (opt-in, `--sounds`): a short sound on each notification, from two CC0 files or your own. They are not
+  Windows sounds. See [Notifications](#notifications).
 - **Keys**: see below.
 
 ## Install
@@ -43,7 +47,7 @@ omadows uses no Microsoft wallpaper, font, icon, sound or logo; the name only sa
 ```bash
 git clone <this repo>
 cd omadows
-./install.sh --floating --appearance --taskbar --topbar --switcher --taskview   # all six are opt-in; without them nothing else of yours is changed
+./install.sh --floating --appearance --taskbar --topbar --switcher --taskview   # all are opt-in (add --sounds for notification sounds); without them nothing else of yours is changed
 ```
 
 `--floating` makes windows float by default, as in Windows: titlebars, dragging and snapping only apply to
@@ -209,6 +213,32 @@ by hand works only until the next `--topbar` run, which removes it again while `
 
 **To keep all the top bar icons**, leave out `--topbar`, or with omalook: `omalook set windows --extras floating,taskbar,appearance,switcher`
 (the default list includes `topbar`); `./extras off topbar` puts them back at once, and `omalook set stock` does too.
+
+## Notifications
+
+**Look (no flag).** Omarchy's shell draws notifications itself (its `notifications` plugin; there is no mako or swaync), and
+a theme may replace the `[notifications]` section of the shell's `shell.toml` by shipping `shell.notifications.toml`. Each
+Omadows theme does, so a card gets the Windows 11 toast surface, a 1px hairline border and the theme's text colour; its
+timer line (`countdown`) is left out on purpose, so it follows the accent, also one set with [`./accent`](#accent).
+Corners follow Hyprland's rounding, which the themes set to 8px. Switching to another theme brings Omarchy's own cards back.
+
+**Not possible without editing Omarchy's files, so not done:** the card's place (Omarchy's are at the top right, below the
+top bar; Windows' are at the bottom right), the slide-in from the right (Omarchy's own scale animation stays), the time on
+screen (5 s low, 8 s normal; a sender can ask for longer) and the font (the shell's). Action buttons exist already: Omarchy
+shows up to three (`omarchy-notification-send --action`). Details and sources: [`docs/notifications.md`](docs/notifications.md).
+
+**Sounds (opt-in).** Omarchy plays no sound for a notification. `./install.sh --sounds` (or `./extras on sounds`) installs a
+small user service, `omadows-sounds`, that listens on the session bus and plays a short sound for each notification: one
+for a normal one, one for a critical one. It stays quiet during Do Not Disturb and for Omarchy's own confirmations (volume,
+brightness), transient cards and cards that only update another. (It does not mirror Omarchy's silencing under a
+fullscreen window.) The two files shipped are CC0 sounds from a game-art pack, credited in `CREDITS.md`; **they are not
+Windows sounds**, and nothing from Microsoft is used. To use your own, put `notification.ogg` (or `.wav`, `.oga`, `.flac`,
+`.mp3`) and `critical.ogg` into `~/.config/omadows/sounds/`; yours win, and omadows never touches that folder. The player is
+`pw-play`, else `paplay`, `mpv` or `ffplay`. `./extras off sounds` and `uninstall.sh` stop and remove the service and the
+installed copy.
+
+To try it, after `./extras on sounds`: `omarchy-notification-send "Test" "A test notification"` shows a card and plays the
+sound; `~/.local/share/omadows/sounds/omadows-sounds play notification` plays only the sound.
 
 ## Alt+Tab
 
@@ -419,11 +449,11 @@ changes when you run the command, not when you pick a wallpaper. A watcher on th
 
 ## Extras on their own
 
-The five flags are the same five extras that `./extras` turns on and off one by one, without touching the theme
+The flags are the same extras that `./extras` turns on and off one by one, without touching the theme
 folders:
 
 ```bash
-./extras on floating taskbar      # or: appearance, topbar, switcher, all
+./extras on floating taskbar      # or: appearance, topbar, switcher, taskview, sounds, all
 ./extras off taskbar              # each puts its own earlier values back (omalook remembers your tweaks per look, see Taskbar)
 ./extras keys [NAME...]           # the StartBar keys the named extras set, as JSON (omalook reads it)
 ./extras status                   # one line per extra: "NAME off", "NAME on ours" or "NAME on"
@@ -477,7 +507,7 @@ the theme), but never switched on or off by omadows. `lua/omadows_keys.lua` hold
 `scripts/check` runs in a few seconds and needs no compositor: Lua syntax, unit tests of both Lua modules against
 a mock of Hyprland, palette and contrast checks, the accent colour logic on small ImageMagick pictures (`tests/accent_test.py`) and `./accent` in scratch homes with a stub refresh, wallpaper sizes, the terminal files against Omarchy's own
 templates, and install / reinstall / refuse-foreign / uninstall in scratch homes, `--appearance` included (fake
-pinned archives, a stub `gsettings`, `curl` and `hyprctl`; no network) and `--taskbar` and `--topbar` (a fixture `shell.json`) and `--switcher` (stub `omarchy` and `omarchy-shell`), the Alt+Tab keys against the mock
+pinned archives, a stub `gsettings`, `curl` and `hyprctl`; no network) and `--taskbar` and `--topbar` (a fixture `shell.json`) and `--switcher` (stub `omarchy` and `omarchy-shell`), `--sounds` (a stub `systemctl`, then the listener on a private session bus with stub players: no real bus, no sound), the toast file rendered by Omarchy's own template step, the Alt+Tab keys against the mock
 and the switcher's logic under Node (`tests/switcher_model.test.js`). It never touches your real `~/.config`,
 `~/.local` or settings. What it cannot show is how the result looks on a real desktop, or that a tap of Super fires the Start menu there.
 
