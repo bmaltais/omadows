@@ -1,0 +1,349 @@
+#!/usr/bin/env python3
+"""omadows dress (experimental): dress any installed Omarchy theme in the Windows 11 look.
+
+  dress THEME [--light|--dark]   write ~/.config/omarchy/themes/windows-THEME from the installed theme THEME
+  dress --list                   the dressed themes, and whether their source changed or went away
+  dress --remove THEME           delete windows-THEME (only a folder this command made, and never the active theme)
+
+Vocabulary: THEME is an Omarchy theme (colours and wallpapers). The Windows look is what Omadows adds (shape, keys,
+titlebars). A dressed theme is an Omarchy theme rendered for the look: windows-THEME.
+
+What it writes, from a THEME in ~/.config/omarchy/themes or in Omarchy's own themes (read only, never changed):
+  colors.toml    adapted to the look (colour/dress_colour.py): Fluent surfaces, the theme's accent made readable, its
+                 foreground when it reads 7:1, its ANSI colours with the dull ones lightened; written from parsed values
+  wallpapers     one symlink per regular file of the theme's backgrounds/ (with intros/ and loops/) and its preview.png.
+                 Never copied: their licences are the theme's. A symlink in the source is never followed.
+  hyprland.lua, foot.ini, ghostty.conf, the omadows*.lua modules, the .omadows marker and .dressed
+  Nothing else of the source (no Lua, no shell.toml, no app files): they could fight the look.
+
+It never runs `omarchy theme set`; it prints the command. Re-running rewrites the folder whole (a temporary folder, then a
+rename), so a failure leaves the old folder or none, never half of one. It touches only a folder holding a .dressed file.
+Names are taken as Omarchy does: a folder of exactly that name, else lowercased with spaces turned into hyphens.
+"""
+import argparse
+import json
+import os
+import re
+import shutil
+import stat
+import sys
+import tempfile
+import time
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE / "colour"))
+import accent_colour as ac  # noqa: E402
+import dress_colour as dc  # noqa: E402
+import dress_files as df  # noqa: E402
+
+LOOK = "windows"
+PREFIX = "windows-"
+MARKER = ".omadows"
+DRESSED = ".dressed"
+LUA_MODULES = ("omadows.lua", "omadows_keys.lua", "omadows_switcher.lua")
+# The same extensions Omarchy picks backgrounds by (omarchy-theme-set), stills and videos.
+MEDIA = {".jpg", ".jpeg", ".png", ".gif", ".bmp", ".webp", ".mp4", ".m4v", ".mov", ".webm", ".mkv", ".avi"}
+# Where a theme keeps wallpapers: stills in backgrounds/, their intro and loop clips beside them (omarchy-theme-bg-boot-intro).
+WALLPAPER_DIRS = ("backgrounds", "backgrounds/intros", "backgrounds/loops", "intros", "loops")
+NAME_OK = re.compile(r"^[A-Za-z0-9][A-Za-z0-9 ._+-]*$")
+MAX_COLORS_TOML = 1 << 20
+
+HOME = Path(os.environ.get("HOME", "~")).expanduser()
+THEMES = HOME / ".config/omarchy/themes"
+OMARCHY_THEMES = Path(os.environ.get("OMARCHY_PATH") or "/usr/share/omarchy") / "themes"
+PACKAGED_THEMES = Path(os.environ.get("OMARCHY_PACKAGED_THEMES_PATH") or "/usr/share/omarchy/themes")
+ACTIVE_NAME = HOME / ".local/state/omarchy/current/theme.name"
+
+
+class Refusal(Exception):
+    pass
+
+
+def check_name(name):
+    if not NAME_OK.match(name) or ".." in name:
+        raise Refusal(f"{name!r} is not a theme name (letters, digits, space . _ + -, not starting with a dot, no slash).")
+
+
+def is_dir(path):
+    return path.is_dir() and not path.is_symlink()
+
+
+def find_source(name):
+    """(folder name, [folders holding the theme: the user's, then Omarchy's, then the packaged one])."""
+    check_name(name)
+    candidates = [name]
+    lowered = name.lower().replace(" ", "-")
+    if lowered != name:
+        candidates.append(lowered)
+    for candidate in candidates:
+        folders = [base / candidate for base in (THEMES, OMARCHY_THEMES, PACKAGED_THEMES) if (base / candidate).is_dir()]
+        if folders and ((THEMES / candidate).is_dir() or (OMARCHY_THEMES / candidate).is_dir()):
+            return candidate, folders
+    raise Refusal(f"theme {name!r} is not installed (looked in {THEMES} and {OMARCHY_THEMES}). Install it first, for example with `omarchy theme install`.")
+
+
+def git_commit(folder):
+    """The commit a theme folder was cloned at, read from .git without running git; None when there is none."""
+    git = folder / ".git"
+    try:
+        if not git.is_dir() or git.is_symlink():
+            return None
+        head = (git / "HEAD").read_text().strip()
+        if not head.startswith("ref: "):
+            return head if re.fullmatch(r"[0-9a-f]{40}", head) else None
+        ref = head[5:]
+        if ".." in ref:
+            return None
+        try:
+            commit = (git / ref).read_text().strip()
+        except OSError:
+            commit = ""
+            for line in (git / "packed-refs").read_text().splitlines():
+                if line.endswith(" " + ref) and not line.startswith(("#", "^")):
+                    commit = line.split()[0]
+        return commit if re.fullmatch(r"[0-9a-f]{40}", commit) else None
+    except OSError:
+        return None
+
+
+def read_palette(name, folders):
+    """The resolved colours of the theme: the user's colors.toml, else Omarchy's. Refusal names the key that fails."""
+    for folder in folders:
+        path = folder / "colors.toml"
+        if os.path.lexists(path):
+            break
+    else:
+        raise Refusal(f"{name}: no colors.toml in {folders[0]}. (A theme without one cannot be dressed.)")
+    if path.is_symlink() or not path.is_file():
+        raise Refusal(f"{name}: {path} is a symlink or not a regular file; not reading it.")
+    if path.stat().st_size > MAX_COLORS_TOML:
+        raise Refusal(f"{name}: {path} is over 1 MB.")
+    try:
+        text = path.read_text()
+    except (OSError, UnicodeDecodeError) as error:
+        raise Refusal(f"{name}: cannot read {path}: {error}") from error
+    try:
+        return dc.resolve_source(text, light_mode_file=(path.parent / "light.mode").is_file())
+    except dc.SourceError as error:
+        raise Refusal(f"{name}: {path}: {error}") from error
+
+
+def plan_wallpapers(folders):
+    """([(relative path, absolute target)], [skipped: what and why]) for the regular files of the wallpaper folders."""
+    plan, skipped, seen = [], [], set()
+    for rel in WALLPAPER_DIRS:
+        for folder in folders:
+            directory = folder / rel
+            linked = next((folder / part for part in ("backgrounds", rel) if (folder / part).is_symlink()), None)
+            if linked is not None:
+                if f"{linked} (a symlink)" not in skipped:
+                    skipped.append(f"{linked} (a symlink)")
+                continue
+            if not directory.is_dir():
+                continue
+            for entry in sorted(directory.iterdir()):
+                info = entry.lstat()
+                if stat.S_ISLNK(info.st_mode):
+                    skipped.append(f"{entry} (a symlink)")
+                elif stat.S_ISREG(info.st_mode) and entry.suffix.lower() in MEDIA and (rel, entry.name) not in seen:
+                    seen.add((rel, entry.name))
+                    plan.append((f"{rel}/{entry.name}", os.path.realpath(entry)))
+    for folder in folders:
+        preview = folder / "preview.png"
+        if os.path.lexists(preview) and "preview.png" not in {p for p, _ in plan}:
+            if preview.is_symlink() or not preview.is_file():
+                skipped.append(f"{preview} (not a regular file)")
+            else:
+                plan.append(("preview.png", os.path.realpath(preview)))
+    return plan, skipped
+
+
+def refuse_unless_ours(target):
+    """Refusal when `target` exists and is not a dressed theme made here."""
+    if not os.path.lexists(target):
+        return
+    marker = target / DRESSED
+    try:
+        ok = is_dir(target) and marker.is_file() and not marker.is_symlink() and json.loads(marker.read_text()).get("look") == LOOK
+    except (OSError, ValueError, AttributeError):
+        ok = False
+    if not ok:
+        raise Refusal(f"{target} exists and is not a dressed theme made by this command (no usable {DRESSED}); not touching it. Move or rename it, then run this again.")
+
+
+def swap_in(stage, target):
+    """Put `stage` where `target` is, keeping the old folder until the new one is in place."""
+    old = None
+    if os.path.lexists(target):
+        old = target.parent / f".{target.name}.old.{os.getpid()}"
+        os.rename(target, old)
+    try:
+        os.rename(stage, target)
+    except BaseException:
+        if old is not None:
+            os.rename(old, target)
+        raise
+    if old is not None:
+        shutil.rmtree(old, ignore_errors=True)
+
+
+def today():
+    return time.strftime("%Y-%m-%d", time.gmtime(int(os.environ["SOURCE_DATE_EPOCH"]) if os.environ.get("SOURCE_DATE_EPOCH") else time.time()))
+
+
+def contrast_lines(adapted):
+    n = adapted.numbers
+    return [
+        f"  foreground  {adapted.palette['foreground']}  {ac.contrast(adapted.palette['foreground'], n['surface']):.1f}:1 on {n['surface']}",
+        f"  accent      {n['accent'][0]}  {n['accent'][1]:.1f}:1 on {n['surface']}",
+        f"  selection   {n['selection'][0]}  {n['selection'][1]:.1f}:1 with {adapted.palette['bright_foreground']}",
+        f"  ANSI worst  {n['ansi_worst']:.1f}:1 on {n['surface']} (red, yellow, green, cyan, blue, magenta, orange, brown, their brights, muted)",
+    ]
+
+
+def dress(name, force_mode):
+    folder_name, folders = find_source(name)
+    source_dir = folders[0]
+    for folder in folders:
+        if (folder / MARKER).exists() or (folder / DRESSED).exists():
+            raise Refusal(f"{folder_name} is already an Omadows theme ({folder}); dress its source theme instead.")
+    source = read_palette(folder_name, folders)
+    adapted = dc.adapt(source, force_mode)
+    palette = adapted.palette
+    target = THEMES / (PREFIX + folder_name)
+    refuse_unless_ours(target)
+    plan, skipped = plan_wallpapers(folders)
+    commit = git_commit(source_dir)
+
+    stage = None
+    THEMES.mkdir(parents=True, exist_ok=True)
+    try:
+        stage = Path(tempfile.mkdtemp(dir=THEMES, prefix=f".{target.name}."))
+        stage.chmod(0o755)
+        label = f"Omadows, dressed from {folder_name}"
+        (stage / "colors.toml").write_text(df.colors_toml(palette))
+        (stage / "hyprland.lua").write_text(df.hyprland_lua(palette, f"{label} ({palette['mode']})"))
+        (stage / "foot.ini").write_text(df.foot_ini(palette))
+        (stage / "ghostty.conf").write_text(df.ghostty_conf(palette, label))
+        for module in LUA_MODULES:
+            shutil.copyfile(HERE / "lua" / module, stage / module)
+        (stage / MARKER).write_text(f"Made by omadows dress from {folder_name}. ./dress --remove {folder_name} or uninstall.sh removes this folder.\n")
+        for rel, absolute in plan:
+            link = stage / rel
+            link.parent.mkdir(parents=True, exist_ok=True)
+            link.symlink_to(absolute)
+        (stage / DRESSED).write_text(json.dumps({
+            "schemaVersion": 1, "look": LOOK, "source": folder_name, "sourceDir": str(source_dir), "sourceCommit": commit,
+            "mode": palette["mode"], "dressedAt": today(), "rules": adapted.rules,
+            "wallpapers": {"linked": len(plan), "skipped": len(skipped)},
+            "note": "Wallpapers are symlinks into the source theme and keep its licence; they are never copied. Removing the source breaks them.",
+        }, indent=2) + "\n")
+        swap_in(stage, target)
+        stage = None
+    finally:
+        if stage is not None:
+            shutil.rmtree(stage, ignore_errors=True)
+
+    print(f"Dressed {folder_name} ({palette['mode']}) in the Windows 11 look: {target}")
+    print(f"  from {source_dir}" + (f" at commit {commit[:12]}" if commit else ""))
+    print("Contrast on the Fluent surface:")
+    for line in contrast_lines(adapted):
+        print(line)
+    print("Rules that fired:")
+    for rule in adapted.rules:
+        print(f"  - {rule}")
+    stills = sum(1 for p, _ in plan if p.startswith("backgrounds/") and p.count("/") == 1)
+    print(f"Wallpapers: {len(plan)} linked ({stills} backgrounds, {len(plan) - stills} intros, loops or preview), none copied; their licence is {folder_name}'s.")
+    for item in skipped:
+        print(f"  skipped: {item}")
+    if not any(p.startswith("backgrounds/") and p.count("/") == 1 for p, _ in plan):
+        print("  no background found: Omarchy will draw one from the colours.")
+    print(f"Not switched. To use it: omarchy theme set {target.name}")
+    if ACTIVE_NAME.is_file() and ACTIVE_NAME.read_text().strip() == target.name:
+        print(f"{target.name} is the active theme: run that command again to load the new files.")
+
+
+def dressed_themes():
+    found = []
+    if not THEMES.is_dir():
+        return found
+    for folder in sorted(THEMES.iterdir()):
+        marker = folder / DRESSED
+        try:
+            info = json.loads(marker.read_text()) if is_dir(folder) and marker.is_file() and not marker.is_symlink() else None
+        except (OSError, ValueError):
+            info = None
+        if isinstance(info, dict) and info.get("look") == LOOK:
+            found.append((folder, info))
+    return found
+
+
+def list_dressed():
+    found = dressed_themes()
+    if not found:
+        print("No dressed themes. Try: ./dress THEME")
+        return
+    for folder, info in found:
+        notes = []
+        source = info.get("source", "?")
+        try:
+            _, folders = find_source(source)
+            now = git_commit(folders[0])
+            if now and info.get("sourceCommit") and now != info["sourceCommit"]:
+                notes.append("source updated: run ./dress " + source + " again")
+        except Refusal:
+            notes.append("source theme is gone")
+        broken = sum(1 for p in folder.rglob("*") if p.is_symlink() and not p.exists())
+        if broken:
+            notes.append(f"{broken} wallpaper link(s) broken")
+        print(f"{folder.name}  from {source}  {info.get('mode', '?')}  {info.get('dressedAt', '?')}" + (f"  [{'; '.join(notes)}]" if notes else ""))
+
+
+def remove(name):
+    check_name(name)
+    for candidate in (PREFIX + name, name):
+        folder = THEMES / candidate
+        if any(f == folder for f, _ in dressed_themes()):
+            break
+    else:
+        raise Refusal(f"no dressed theme {PREFIX + name} in {THEMES} (a folder is removed only when it holds a {DRESSED} made here).")
+    if ACTIVE_NAME.is_file() and ACTIVE_NAME.read_text().strip() == folder.name:
+        raise Refusal(f"{folder.name} is the active theme: switch to another one with `omarchy theme set`, then run this again. Nothing removed.")
+    shutil.rmtree(folder)
+    print(f"removed {folder.name}")
+
+
+def main(argv):
+    parser = argparse.ArgumentParser(prog="dress", description="Dress an installed Omarchy theme in the Windows 11 look (experimental).")
+    parser.add_argument("theme", nargs="?", help="an installed Omarchy theme (a folder name)")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--light", action="store_true", help="use the light Fluent surfaces whatever the theme's mode")
+    mode.add_argument("--dark", action="store_true", help="use the dark Fluent surfaces whatever the theme's mode")
+    parser.add_argument("--list", action="store_true", help="list the dressed themes")
+    parser.add_argument("--remove", metavar="THEME", help="delete windows-THEME, a folder this command made")
+    args = parser.parse_args(argv)
+    try:
+        if args.list:
+            if args.theme or args.remove or args.light or args.dark:
+                parser.error("--list takes nothing else")
+            list_dressed()
+        elif args.remove:
+            if args.theme or args.light or args.dark:
+                parser.error("--remove takes only the theme name")
+            remove(args.remove)
+        elif args.theme is not None:
+            dress(args.theme, "light" if args.light else "dark" if args.dark else None)
+        else:
+            parser.error("give a THEME, or --list, or --remove THEME")
+    except Refusal as error:
+        print(f"dress: {error}", file=sys.stderr)
+        return 1
+    except OSError as error:
+        print(f"dress: {error}", file=sys.stderr)
+        return 1
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))
