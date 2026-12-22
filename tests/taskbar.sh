@@ -79,6 +79,7 @@ for k in pins recentApps workspaceSections workspacePins showWorkspaceBadge prev
   entry_has "$k" || fail "--taskbar: lost StartBar's $k"
 done
 entry_has startOnSuperTap && fail "--taskbar: set startOnSuperTap for a StartBar without SuperTap.lua (2.0.2)"
+entry_has showQuickSettings && fail "--taskbar: set showQuickSettings for a StartBar without QuickSettingsView.qml"
 [[ $(stat -c %a "$cfg") == 600 ]] || fail "--taskbar: changed the file's mode"
 [[ -z $(find "$home/.config/omarchy" -maxdepth 1 -name 'shell.json.*') ]] || fail "--taskbar: left a temporary file"
 [[ $(jq -c '.alignment' "$state/taskbar.json") == '{"present":true,"value":"left"}' ]] || fail "--taskbar: earlier alignment not recorded"
@@ -190,6 +191,85 @@ run "$root/install.sh" --taskbar >/dev/null 2>&1
 rm -f "$home/.config/omarchy/plugins/$id/SuperTap.lua"
 run "$root/uninstall.sh" >/dev/null 2>&1 || fail "supertap downgrade: uninstall failed"
 cmp -s "$cfg" "$scratch/original" || fail "supertap downgrade: shell.json is not as it was"
+
+# ---- a StartBar with QuickSettingsView.qml also gets showQuickSettings=true (the Status button and flyout); put back like the rest
+with_quick() { mkdir -p "$home/.config/omarchy/plugins/$id"; : >"$home/.config/omarchy/plugins/$id/QuickSettingsView.qml"; }
+new_home q "$fixture"
+with_quick
+cp "$cfg" "$scratch/original"
+run "$root/install.sh" --taskbar >"$scratch/out" 2>&1 || fail "quick: --taskbar failed"
+[[ $(entry_get showQuickSettings) == true ]] || fail "quick: showQuickSettings not true"
+entry_has startOnSuperTap && fail "quick: set startOnSuperTap for a StartBar without SuperTap.lua"
+[[ $(entry_get opacity) == 0.85 ]] || fail "quick: the other preset keys are not set"
+[[ $(jq -c '.showQuickSettings' "$state/taskbar.json") == '{"present":false}' ]] || fail "quick: an absent showQuickSettings not recorded as absent"
+grep -q 'showQuickSettings=true' "$scratch/out" || fail "quick: the message does not name showQuickSettings"
+cp "$state/taskbar.json" "$scratch/record"; cp "$cfg" "$scratch/once"
+run "$root/install.sh" --taskbar >/dev/null 2>&1 || fail "quick: --taskbar again failed"
+cmp -s "$state/taskbar.json" "$scratch/record" || fail "quick twice: recorded the preset as the original"
+cmp -s "$cfg" "$scratch/once" || fail "quick twice: shell.json differs"
+run "$root/extras" off taskbar >/dev/null 2>&1 || fail "quick: extras off taskbar failed"
+cmp -s "$cfg" "$scratch/original" || { fail "quick: extras off: shell.json is not as it was"; diff "$scratch/original" "$cfg"; }
+[[ ! -e $state/taskbar.json ]] || fail "quick: extras off: left its record"
+
+# a StartBar with both features gets both keys, and both come back
+new_home qb "$fixture"
+with_quick; with_supertap
+cp "$cfg" "$scratch/original"
+run "$root/install.sh" --taskbar >/dev/null 2>&1 || fail "quick both: --taskbar failed"
+[[ $(entry_get showQuickSettings) == true && $(entry_get startOnSuperTap) == true ]] || fail "quick both: not both set"
+run "$root/uninstall.sh" >/dev/null 2>&1 || fail "quick both: uninstall failed"
+cmp -s "$cfg" "$scratch/original" || fail "quick both: shell.json is not as it was"
+
+# an earlier value comes back: false stays false, true stays true
+for before in false true; do
+  new_home "qf$before" "$(jq --arg id "$id" --argjson v "$before" '(.plugins[] | select(.id == $id)) += {showQuickSettings: $v}' <<<"$fixture")"
+  with_quick
+  cp "$cfg" "$scratch/original"
+  run "$root/install.sh" --taskbar >/dev/null 2>&1 || fail "quick $before: --taskbar failed"
+  [[ $(entry_get showQuickSettings) == true ]] || fail "quick $before: not set to true"
+  run "$root/uninstall.sh" >/dev/null 2>&1 || fail "quick $before: uninstall failed"
+  [[ $(entry_get showQuickSettings) == "$before" ]] || fail "quick $before: not put back"
+  cmp -s "$cfg" "$scratch/original" || fail "quick $before: shell.json is not as it was"
+done
+
+# an older StartBar leaves the owner's showQuickSettings alone
+new_home qold "$(jq --arg id "$id" '(.plugins[] | select(.id == $id)) += {showQuickSettings: true}' <<<"$fixture")"
+cp "$cfg" "$scratch/original"
+run "$root/install.sh" --taskbar >/dev/null 2>&1 || fail "quick old: --taskbar failed"
+[[ $(entry_get showQuickSettings) == true ]] || fail "quick old: changed showQuickSettings"
+[[ $(jq -c 'has("showQuickSettings")' "$state/taskbar.json") == false ]] || fail "quick old: recorded showQuickSettings"
+run "$root/uninstall.sh" >/dev/null 2>&1 || fail "quick old: uninstall failed"
+[[ $(entry_get showQuickSettings) == true ]] || fail "quick old: uninstall changed showQuickSettings"
+
+# the owner turned it off since: left alone and reported
+new_home qg "$fixture"
+with_quick
+run "$root/install.sh" --taskbar >/dev/null 2>&1
+jq --arg id "$id" '(.plugins[] | select(.id == $id)) |= (.showQuickSettings = false)' "$cfg" >"$cfg.new" && mv "$cfg.new" "$cfg"
+run "$root/uninstall.sh" >"$scratch/out" 2>&1 || fail "quick changed since: uninstall failed"
+[[ $(entry_get showQuickSettings) == false ]] || fail "quick changed since: overwrote the owner's value"
+grep -q 'left showQuickSettings alone' "$scratch/out" || fail "quick changed since: not reported"
+
+# StartBar updated between two runs: the key is recorded when it is first set, and still comes back
+new_home qh "$fixture"
+cp "$cfg" "$scratch/original"
+run "$root/install.sh" --taskbar >/dev/null 2>&1
+entry_has showQuickSettings && fail "quick update: set before StartBar had it"
+with_quick
+run "$root/install.sh" --taskbar >/dev/null 2>&1 || fail "quick update: second --taskbar failed"
+[[ $(entry_get showQuickSettings) == true ]] || fail "quick update: not set after the update"
+[[ $(jq -c '.alignment' "$state/taskbar.json") == '{"present":true,"value":"left"}' ]] || fail "quick update: lost the first record"
+run "$root/uninstall.sh" >/dev/null 2>&1 || fail "quick update: uninstall failed"
+cmp -s "$cfg" "$scratch/original" || { fail "quick update: shell.json is not as it was"; diff "$scratch/original" "$cfg"; }
+
+# StartBar downgraded after the preset: the recorded key still comes back
+new_home qi "$fixture"
+with_quick
+cp "$cfg" "$scratch/original"
+run "$root/install.sh" --taskbar >/dev/null 2>&1
+rm -f "$home/.config/omarchy/plugins/$id/QuickSettingsView.qml"
+run "$root/uninstall.sh" >/dev/null 2>&1 || fail "quick downgrade: uninstall failed"
+cmp -s "$cfg" "$scratch/original" || fail "quick downgrade: shell.json is not as it was"
 
 ((failed == 0)) && echo "taskbar tests: ok"
 exit "$failed"

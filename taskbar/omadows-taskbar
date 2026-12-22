@@ -8,6 +8,8 @@
 # Also startOnSuperTap=true (StartBar opens Start on a Super tap; omadows' own tap then stands down, see
 # lua/omadows_keys.lua), but only where the installed StartBar has SuperTap.lua: older ones (2.0.2) ignore the setting
 # and omadows' own tap must keep working there. Restore puts it back like the others.
+# Likewise showQuickSettings=true (StartBar's Status button and Quick Settings flyout at the right end of the bar), only
+# where the installed StartBar has QuickSettingsView.qml; older ones are left untouched.
 # Needs jq. Key names and types are the ones in StartBar's docs/SETTINGS.md and DockConfig.js.
 set -eu
 
@@ -26,14 +28,15 @@ base_preset='{
   "opacity": 0.85
 }'
 
-supertap_file=$HOME/.config/omarchy/plugins/$id/SuperTap.lua
+plugin_dir=$HOME/.config/omarchy/plugins/$id
 
-# The keys apply sets: the taskbar ones, plus startOnSuperTap where this StartBar has it.
+# The keys apply sets: the taskbar ones, plus each key whose feature file the installed StartBar has.
 # (without jq, usable below stops the run before either is used)
 full_preset=$base_preset preset=$base_preset
 if command -v jq >/dev/null; then
-  full_preset=$(jq -c '. + {startOnSuperTap: true}' <<<"$base_preset")
-  [[ -f $supertap_file ]] && preset=$full_preset
+  full_preset=$(jq -c '. + {startOnSuperTap: true, showQuickSettings: true}' <<<"$base_preset")
+  [[ -f $plugin_dir/SuperTap.lua ]] && preset=$(jq -c '. + {startOnSuperTap: true}' <<<"$preset")
+  [[ -f $plugin_dir/QuickSettingsView.qml ]] && preset=$(jq -c '. + {showQuickSettings: true}' <<<"$preset")
 fi
 
 say() { echo "taskbar: $*"; }

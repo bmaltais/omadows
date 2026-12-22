@@ -84,7 +84,7 @@ uninstalling removes them.
 
 `./install.sh --taskbar` needs [StartBar](https://github.com/bmaltais/StartBar), enabled in Omarchy's shell, and
 `jq`. It sets these keys in StartBar's entry (`io.github.bmaltais.startbar`) of `~/.config/omarchy/shell.json`
-and no others (nine with a StartBar that has the Super tap; key names and types as in StartBar's `docs/SETTINGS.md`):
+and no others (nine with a StartBar that has the Super tap, ten with one that also has the Quick Settings flyout; key names and types as in StartBar's `docs/SETTINGS.md`):
 
 | Key | Value | Why |
 | --- | --- | --- |
@@ -97,6 +97,7 @@ and no others (nine with a StartBar that has the Super tap; key names and types 
 | `startHoverOpen` | `false` | the Start menu opens on a click (or a tap of Super), not by hovering |
 | `opacity` | `0.85` | a hint of see-through |
 | `startOnSuperTap` | `true` | StartBar opens Start on a tap of Super itself (only where the installed StartBar has the setting, see below) |
+| `showQuickSettings` | `true` | StartBar's Status button and Quick Settings flyout (network, volume, battery; tiles, brightness, volume) at the right end of the taskbar, before the clock (only where the installed StartBar has it, see below) |
 
 Your pins, workspace sections, focus-follows-mouse and every other key, and every other plugin, stay as they are. It
 never creates `shell.json` or StartBar's entry: if either is missing it says so and does nothing. The file is
@@ -126,6 +127,12 @@ would toggle Start twice, so there is only ever one:
 `SuperTap.lua`, so StartBar's tap is the one in use; with an older StartBar the key is not touched and Omadows' tap
 keeps working. A change of the setting takes effect at the next Hyprland config reload (until then the tap that was
 loaded keeps working; nothing fires twice).
+
+**Quick Settings.** `--taskbar` also sets `showQuickSettings` to `true` only when the installed StartBar has
+`QuickSettingsView.qml` in its plugin folder (a StartBar release with the flyout; older ones, such as 2.0.2, are left
+untouched). StartBar then shows its Status button at the right end of the taskbar, before the clock, and a left click
+opens the Quick Settings flyout. Like every other key it is recorded and put back by `uninstall.sh` and
+`./extras off taskbar`, including when StartBar was updated or downgraded between the two runs.
 
 **Undo.** The first `--taskbar` records each key's earlier value, or that it was absent, in
 `~/.local/state/omadows/taskbar.json`; running it again does not record the preset as the original.
