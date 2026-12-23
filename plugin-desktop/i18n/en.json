@@ -9,5 +9,6 @@
   "menu.personalize": "Personalize",
   "menu.open": "Open",
   "menu.rename": "Rename",
-  "menu.delete": "Delete"
+  "menu.delete": "Delete",
+  "rename.failed": "Could not rename"
 }

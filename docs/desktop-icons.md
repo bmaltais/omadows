@@ -52,10 +52,37 @@ A **shell plugin** (`plugin-desktop/`, id `io.github.bmaltais.omadows-desktop`, 
 - **The desktop folder** is what `xdg-user-dir DESKTOP` says, unless that is empty, not absolute or the home folder itself: then
   `~/Desktop`, which `New > Folder` creates when it is missing.
 - **Actions**: single click selects (Ctrl+click adds, a drag on the empty desktop draws a band), double click opens
-  (`omarchy-launch-app -- gio open PATH`; a `.desktop` launcher `gio launch PATH`; every command is an argv list, never a shell string).
+  (`omarchy-launch-app -- gio open PATH`; an executable `.desktop` launcher `gio launch PATH`; every command is an argv list, never a shell string).
   Right-click on empty desktop: Refresh, New > Folder, Open in Terminal, Personalize (`omarchy-menu summon appearance`). Right-click on
   an icon: Open, Rename, Delete (`gio trash`, no confirmation, undoable from the trash). `New > Folder` makes "New folder" (or "New
   folder (2)"…) and puts it in rename mode with the name selected.
+- **A `.desktop` file runs only when it is executable** (as GNOME and KDE do; `DesktopModel.entryFor` is the one rule). The folder model gives no
+  mode, so the service runs `find -L DIR -maxdepth 1 -type f -name '*.desktop' -executable -print0` after each listing; those paths are
+  launchers: shown under their `Name=` and `Icon=` and started with `gio launch`. Any other `.desktop` file is a plain file: its real name
+  with the suffix, the generic icon, a double click opens it with the default handler (an editor here, `gio mime application/x-desktop`),
+  so a download named `invoice.desktop` with `Name=invoice.pdf` cannot pass for a PDF or run. The double click checks again
+  (`test -f PATH -a -x PATH`) before launching, because the icon may be a moment old (a `chmod` does not wake the folder watcher).
+- **Qt's `FolderListModel` shows the shell's working directory (probably `$HOME`) while its `folder` is empty, unset or missing** (measured with
+  `qml6`: a missing `file:///nonexistent` came back as the current folder, with its files). So the models are pointed at a folder only after
+  `find -maxdepth 0 -type d` says it exists (asked when the desktop folder is known, on Refresh, after New folder and Delete, and every 5 s
+  while the desktop folder or the Trash is missing, so one made later is watched then), and a list is never trusted for what it is: only
+  entries whose parent is the desktop folder are drawn (`desktopEntries`), and the Trash is full only when `Trash/files` exists and the first
+  entry lies in it (`trashHasEntries`). Refresh points each model at the home folder and back to make Qt list again; what it lists meanwhile is ignored.
+- **Rename is `mv -T --update=none-fail -- OLD DIR/NEW`**, not `gio rename`: that takes no `--`, so a name starting with `-` was read as an option
+  (`gio: Unknown option -b`), and `gio move`, the other candidate, silently replaced an existing file (tried). `mv` gets absolute paths, `-T` never
+  moves into a folder of that name, `none-fail` refuses to replace anything with exit 1 (coreutils 9.5 or newer; older ones skip with exit 0 and
+  the icon keeps its name). A refused rename keeps the editor open on the old name, with a red border and "Could not rename" under it. The editor
+  stays up while the command runs, and a list change while a name is typed waits until the rename ends (the icons are recreated on a change
+  and would drop the editor).
+- **Open in Terminal** opens in the desktop folder when it exists, else in the home folder.
+- **A video wallpaper does not take the icons' clicks.** While one plays, Omarchy's background maps a transparent full-screen surface
+  (namespace `omarchy-background`, Bottom layer) for the double clicks. Both are on the Bottom layer and the later one lies above the earlier,
+  so that one, mapped after ours, took every click. Hyprland reports `openlayer>>omarchy-background` (Quickshell's `Hyprland.rawEvent`);
+  then the plugin moves its surface to the Background layer and, 100 ms later, back to Bottom (`set_layer`: Hyprland stacks it as the newest
+  of the Bottom layer, and the surface is never unmapped, so no icon blinks). It waits while a name is typed, a menu is open or a band is
+  dragged, then does it. Hyprland keeps the pointer's focus where it was until the pointer moves, so the first click after the video starts may
+  still go to the old surface if the pointer has not moved since (a real pointer always moves first). Seen in the nested session with a stand-in
+  surface made by a second Quickshell config (before: click dead; after: works; also when it closes, when it opens during a menu or a rename).
 - **Double click on the empty desktop still opens the wallpaper picker.** The Bottom layer lies over Omarchy's Background layer and
   takes its clicks, so the plugin passes that one on (the same `omarchy-shell shell summon` call).
 - **Pure logic in `DesktopModel.js`** (no Quickshell): desktop folder resolution, entries and their sort, icon names and the search for
@@ -89,5 +116,9 @@ A **shell plugin** (`plugin-desktop/`, id `io.github.bmaltais.omadows-desktop`, 
 - Delete does not ask first (the file goes to the trash).
 - No "Display settings" entry: Omarchy has no such screen.
 - Where the desktop folder is the home folder (Omarchy's default) the plugin uses `~/Desktop` instead, so files of the home folder are not shown.
+- A `.desktop` launcher shown as executable keeps that until the folder changes or Refresh; a launcher whose bit was just removed is caught by
+  the check at the double click, and opens as a file.
+- A desktop folder deleted and made again while the shell runs is watched again only after Refresh.
+- Known rough edges from review, left as they are: menus near a screen edge, and a menu that stays open after a click on another monitor.
 - Verified only in the nested test session (software rendering, scratch home); not on the real desktop, a real GPU, several monitors,
   StartBar's taskbar or a real Super+D.

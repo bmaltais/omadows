@@ -23,6 +23,12 @@ function trimSlash(path) {
   return p === "/" ? "" : p;
 }
 
+function parentOf(path) {
+  var p = String(path);
+  var cut = p.lastIndexOf("/");
+  return cut <= 0 ? "" : p.slice(0, cut);
+}
+
 // Where Omarchy's trash keeps its files (the folder to open and to watch: gio has no handler for trash:///).
 function trashDir(home, xdgDataHome) {
   var data = String(xdgDataHome || "");
@@ -41,6 +47,32 @@ function baseName(path) {
   return p.slice(p.lastIndexOf("/") + 1);
 }
 
+// Qt's FolderListModel shows the current folder (the shell's working directory) when its `folder` is empty, unset or missing, so a
+// list is never trusted for what it says it is: only entries whose parent really is `dir` count (the desktop's are drawn and
+// renamed and deleted, so a stray list of the home folder must never get on the desktop).
+function desktopEntries(raw, dir, executables) {
+  var set = executables || {};
+  var out = [];
+  (raw || []).forEach(function (file) {
+    if (dir === "" || parentOf(file.path) !== dir) return;
+    out.push(entryFor({ name: file.name, path: file.path, isDir: file.isDir, executable: set[file.path] === true }));
+  });
+  return sortEntries(out);
+}
+
+// Whether two entry lists would draw the same (so that an unchanged list does not rebuild every icon, which would drop a rename).
+function sameEntries(a, b) {
+  if (a.length !== b.length) return false;
+  for (var i = 0; i < a.length; i++)
+    if (a[i].path !== b[i].path || a[i].kind !== b[i].kind || a[i].label !== b[i].label || a[i].icons[0] !== b[i].icons[0]) return false;
+  return true;
+}
+
+// The Trash icon is full when the trash folder exists and the list that says so is really the trash's (see desktopEntries).
+function trashHasEntries(firstPath, trashPath, trashExists) {
+  return trashExists === true && String(firstPath || "") !== "" && parentOf(firstPath) === trashPath;
+}
+
 // The two entries that are always there, first: the home folder (the file manager) and the trash.
 function builtins(home, trashPath, trashFull) {
   return [
@@ -50,10 +82,14 @@ function builtins(home, trashPath, trashFull) {
   ];
 }
 
-// A file of the desktop folder, from what Qt's folder model knows: name, absolute path, whether it is a folder.
+// A file of the desktop folder, from what Qt's folder model knows: name, absolute path, whether it is a folder, and whether it is
+// executable (`executable`, from the service's probe; the folder model does not give the mode). THE rule for what runs: a `.desktop`
+// file is a launcher, shown under its Name= and Icon= and started by a double click, only when it is executable, as GNOME and KDE
+// do. Any other `.desktop` file is a plain file: its real name with the suffix, the generic icon, opened with the default handler
+// (an editor), never run. Otherwise a download named `invoice.desktop` with Name=invoice.pdf would look like a PDF and run.
 function entryFor(file) {
   var name = String(file.name);
-  var launcher = !file.isDir && /\.desktop$/.test(name);
+  var launcher = !file.isDir && file.executable === true && /\.desktop$/.test(name);
   var entry = {
     kind: file.isDir ? "dir" : launcher ? "launcher" : "file",
     key: "", label: launcher ? name.replace(/\.desktop$/, "") : name,
@@ -135,6 +171,28 @@ function sortEntries(entries) {
     var ad = a.kind === "dir" ? 0 : 1, bd = b.kind === "dir" ? 0 : 1;
     return ad !== bd ? ad - bd : compareNames(a.label, b.label);
   });
+}
+
+// ---------------------------------------------------------------- what exists, what is executable
+
+// Which of `dirs` are folders (find prints each that is, NUL-ended; the others are an error on stderr and nothing on stdout).
+function existsArgv(dirs) {
+  return ["find", "-L"].concat(dirs.filter(isSafePath), ["-maxdepth", "0", "-type", "d", "-print0"]);
+}
+
+// The executable `.desktop` files of the folder, NUL-ended (-L: a link to an executable file counts, as for GNOME).
+function executablesArgv(dir) {
+  return ["find", "-L", dir, "-maxdepth", "1", "-type", "f", "-name", "*.desktop", "-executable", "-print0"];
+}
+
+function parseNulList(text) {
+  return String(text || "").split("\0").filter(function (p) { return p.charAt(0) === "/"; });
+}
+
+function toSet(list) {
+  var set = {};
+  list.forEach(function (p) { set[p] = true; });
+  return set;
 }
 
 // ---------------------------------------------------------------- finding the icons
@@ -295,6 +353,16 @@ function validName(name) {
   return n.trim() !== "" && n !== "." && n !== ".." && n.indexOf("/") < 0 && n.indexOf("\0") < 0 && byteLength(n) <= MAX_NAME_BYTES;
 }
 
+// ---------------------------------------------------------------- the video wallpaper's click layer
+
+// While a video wallpaper plays, Omarchy's background maps a transparent full-screen surface (namespace `omarchy-background`) on
+// the Bottom layer, our layer too, and a surface mapped later lies above an earlier one: it would take every click meant for an
+// icon. Hyprland says `openlayer>>NAMESPACE` when one maps; when it is that one, our surface maps again (so it is the later) .
+var BACKGROUND_NAMESPACE = "omarchy-background";
+function coversIcons(eventName, eventData) {
+  return eventName === "openlayer" && String(eventData || "").trim() === BACKGROUND_NAMESPACE;
+}
+
 // ---------------------------------------------------------------- menus
 
 // What a right-click offers. An item is { id, key } (key: its string in i18n/en.json), { separator: true }, or has `children`.
@@ -339,16 +407,25 @@ function argvFor(action, ctx) {
   var entries = ctx.entries || [];
   switch (action) {
     case "open": return entries.length === 1 ? openArgv(entries[0], ctx) : null;
-    case "terminal": return ["omarchy-launch-terminal", "--dir=" + (isSafePath(ctx.terminalDir) ? ctx.terminalDir : ctx.home)];
+    // In the desktop folder when there is one (it may not have been made yet), else the home folder.
+    case "terminal": return ["omarchy-launch-terminal", "--dir=" + (ctx.desktopExists === true && isSafePath(ctx.desktopDir) ? ctx.desktopDir : ctx.home)];
     case "personalize": return ["omarchy-menu", "summon", "appearance"];
     case "wallpaper": return ["omarchy-shell", "shell", "summon", "omarchy.image-picker", JSON.stringify({ source: "backgrounds" })];
     case "delete": {
       var paths = entries.filter(function (e) { return !e.builtin && isSafePath(e.path); }).map(function (e) { return e.path; });
       return paths.length > 0 && paths.length === entries.length ? ["gio", "trash"].concat(paths) : null;
     }
-    case "rename":
+    case "rename": {
+      // Not `gio rename`: it takes no `--`, so a name starting with "-" is read as an option; and not `gio move`, which replaces
+      // a file of that name. mv with absolute paths cannot be taken for an option, -T never moves into a folder of that name,
+      // and none-fail refuses (exit 1) to replace anything, as `gio rename` does (coreutils 9.5 or newer).
       if (entries.length !== 1 || entries[0].builtin || !isSafePath(entries[0].path) || !validName(ctx.name)) return null;
-      return ["gio", "rename", entries[0].path, String(ctx.name)];
+      var target = parentOf(entries[0].path) + "/" + String(ctx.name);
+      return isSafePath(target) ? ["mv", "-T", "--update=none-fail", "--", entries[0].path, target] : null;
+    }
+    // Re-checked at the moment of a double click on a launcher: exit 0 only for an executable regular file (links followed).
+    case "check-exec":
+      return entries.length === 1 && isSafePath(entries[0].path) ? ["test", "-f", entries[0].path, "-a", "-x", entries[0].path] : null;
     case "mkdir-desktop": return isSafePath(ctx.desktopDir) ? ["mkdir", "-p", "--", ctx.desktopDir] : null;
     case "mkdir": return isSafePath(ctx.path) ? ["mkdir", "--", ctx.path] : null;
     default: return null;
@@ -362,6 +439,8 @@ if (typeof module !== "undefined" && module.exports) {
     rowsFor: rowsFor, layout: layout, hits: hits, clickSelection: clickSelection, menuSelection: menuSelection,
     primaryScreen: primaryScreen, reservedOf: reservedOf, uniqueName: uniqueName, validName: validName, desktopMenu: desktopMenu,
     iconMenu: iconMenu, argvFor: argvFor, NEW_FOLDER: NEW_FOLDER, themeFromGsettings: themeFromGsettings, iconThemes: iconThemes,
+    parentOf: parentOf, desktopEntries: desktopEntries, sameEntries: sameEntries, trashHasEntries: trashHasEntries,
+    existsArgv: existsArgv, executablesArgv: executablesArgv, parseNulList: parseNulList, toSet: toSet, coversIcons: coversIcons,
     iconDirs: iconDirs, wantedIcons: wantedIcons, findArgv: findArgv, pickIcons: pickIcons,
   };
 }

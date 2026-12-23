@@ -27,8 +27,17 @@ Item {
   readonly property int margin: Style.space(8)
 
   property string desktopDir: ""            // "" until xdg-user-dir has answered
+  property bool desktopExists: false        // the folder is there (Qt's folder models show the working directory for a missing one)
+  property bool trashExists: false
+  property var rawFiles: []                 // what the folder model lists: {name, path, isDir}
+  property var executables: ({})            // the executable .desktop files of the desktop folder: path -> true
   property var files: []                    // the entries of the desktop folder, sorted
+  property var items: []                    // Files, Trash, then the files: what is drawn (not changed while a name is being typed)
   property bool trashFull: false
+  property string renameFailedPath: ""      // the icon whose rename was refused, for a red hint in its editor
+  property bool deskShown: true
+  property int deskLayer: WlrLayer.Bottom
+  property bool remapPending: false
   property var selected: []                 // the paths of the selected icons
   property string renamingPath: ""
   property bool grabbing: false             // the first moments of a rename (see the keyboard focus below)
@@ -45,7 +54,6 @@ Item {
 
   property var iconMap: ({})                // generic icon name -> file, found in the icon theme (see "the icons" below)
 
-  readonly property var items: Model.builtins(home, trashPath, trashFull).concat(files)
   readonly property int screenIndex: {
     var list = []
     for (var i = 0; i < Quickshell.screens.length; i++) list.push({ name: Quickshell.screens[i].name, x: Quickshell.screens[i].x, y: Quickshell.screens[i].y })
@@ -66,11 +74,14 @@ Item {
     onExited: function (code) { if (code !== 0 && root.desktopDir === "") root.desktopDir = Model.resolveDesktopDir("", root.home) }
   }
 
-  property string watchedFolder: desktopDir !== "" ? Commons.Util.fileUrl(desktopDir) : ""
+  // Qt's FolderListModel lists the working directory (probably $HOME) while its folder is empty, not set yet or missing. So a model is
+  // pointed at a folder only once that folder is known to exist, and what it lists is trusted only when it lies in that folder
+  // (Model.desktopEntries, Model.trashHasEntries).
+  property string pointedDesktop: ""
+  property string pointedTrash: ""
 
   FolderListModel {
     id: folderList
-    folder: root.watchedFolder
     showDirs: true
     showFiles: true
     showHidden: false
@@ -92,22 +103,79 @@ Item {
   // Only whether it holds anything: that is what the Trash icon shows.
   FolderListModel {
     id: trashList
-    folder: Commons.Util.fileUrl(root.trashPath)
     showDirs: true
     showFiles: true
     showHidden: true
     showDotAndDotDot: false
-    onCountChanged: root.trashFull = count > 0
+    onCountChanged: root.updateTrash()
+  }
+  function updateTrash() {
+    root.trashFull = Model.trashHasEntries(trashList.count > 0 ? trashList.get(0, "filePath") : "", root.trashPath, root.trashExists)
+  }
+
+  // Which of the two folders exist. Asked when the desktop folder is known, on Refresh, after a New folder or a Delete, and every
+  // 5 s while one is missing (a folder made later, by anything, gets watched then).
+  property bool probeQueued: false
+  Process {
+    id: existsProbe
+    stdout: StdioCollector { onStreamFinished: root.applyExistence(Model.parseNulList(text)) }
+    onExited: { if (root.probeQueued) { root.probeQueued = false; root.probeExistence() } }
+  }
+  function probeExistence() {
+    if (root.desktopDir === "") return
+    if (existsProbe.running) { root.probeQueued = true; return }
+    existsProbe.command = Model.existsArgv([root.desktopDir, root.trashPath])
+    existsProbe.running = true
+  }
+  onDesktopDirChanged: probeExistence()
+  Timer {
+    interval: 5000
+    repeat: true
+    running: root.desktopDir !== "" && (!root.desktopExists || !root.trashExists)
+    onTriggered: root.probeExistence()
+  }
+  function applyExistence(found) {
+    root.desktopExists = found.indexOf(root.desktopDir) >= 0
+    root.trashExists = found.indexOf(root.trashPath) >= 0
+    if (root.desktopExists && root.pointedDesktop !== root.desktopDir) { folderList.folder = Commons.Util.fileUrl(root.desktopDir); root.pointedDesktop = root.desktopDir }
+    if (root.trashExists && root.pointedTrash !== root.trashPath) { trashList.folder = Commons.Util.fileUrl(root.trashPath); root.pointedTrash = root.trashPath }
+    if (!root.desktopExists) { root.pointedDesktop = ""; root.rebuild() }
+    if (!root.trashExists) root.pointedTrash = ""
+    root.updateTrash()
+  }
+
+  // The executable launchers, for what a .desktop file is drawn as (Model.entryFor). The double click checks again.
+  property bool execQueued: false
+  Process {
+    id: execProbe
+    stdout: StdioCollector { onStreamFinished: { root.executables = Model.toSet(Model.parseNulList(text)); root.applyFiles() } }
+    onExited: { if (root.execQueued) { root.execQueued = false; root.probeExecutables() } }
+  }
+  function probeExecutables() {
+    var any = root.rawFiles.some(function (f) { return !f.isDir && /\.desktop$/.test(f.name) && Model.parentOf(f.path) === root.desktopDir })
+    if (!any) {
+      if (Object.keys(root.executables).length > 0) { root.executables = ({}) }
+      return
+    }
+    if (execProbe.running) { root.execQueued = true; return }
+    execProbe.command = Model.executablesArgv(root.desktopDir)
+    execProbe.running = true
   }
 
   function rebuild() {
     var list = []
     for (var i = 0; i < folderList.count; i++) {
-      list.push(Model.entryFor({
-        name: folderList.get(i, "fileName"), path: folderList.get(i, "filePath"), isDir: folderList.get(i, "fileIsDir"),
-      }))
+      list.push({ name: folderList.get(i, "fileName"), path: folderList.get(i, "filePath"), isDir: folderList.get(i, "fileIsDir") })
     }
-    root.files = Model.sortEntries(list)
+    root.rawFiles = list
+    root.applyFiles()
+    root.probeExecutables()
+  }
+
+  function applyFiles() {
+    var next = Model.desktopEntries(root.rawFiles, root.desktopDir, root.executables)
+    if (!Model.sameEntries(next, root.files)) root.files = next
+    root.syncItems()
     // Icons that went away leave the selection.
     root.selected = root.selected.filter(function (p) { return root.entryFor(p) !== null })
     if (root.pendingRename !== "" && root.entryFor(root.pendingRename) !== null) {
@@ -116,6 +184,16 @@ Item {
       root.pendingRename = ""
     }
   }
+
+  // The icons are recreated whenever the list changes, which would drop the name being typed: while one is renamed the change
+  // waits, and is drawn when the rename ends.
+  function syncItems() {
+    if (root.renamingPath !== "") return
+    var next = Model.builtins(root.home, root.trashPath, root.trashFull).concat(root.files)
+    if (!Model.sameEntries(next, root.items)) root.items = next
+  }
+  onFilesChanged: syncItems()
+  onTrashFullChanged: syncItems()
 
   // ------------------------------------------------------------ the icons
 
@@ -143,13 +221,14 @@ Item {
   }
   function loadIcons() { if (!themeQuery.running) themeQuery.running = true }
 
-  // Everything is read again: the folder, the trash, and the room the bars take.
+  // Everything is read again: the folders (each is pointed at the home folder for a moment and back, which makes Qt list it
+  // again; what the home folder lists is never used), the trash, the room the bars take, and the icons.
   function refresh() {
-    root.watchedFolder = ""
-    Qt.callLater(function () { root.watchedFolder = Qt.binding(function () { return root.desktopDir !== "" ? Commons.Util.fileUrl(root.desktopDir) : "" }); root.reloadReserved(); root.loadIcons() })
-    var t = trashList.folder
-    trashList.folder = ""
-    Qt.callLater(function () { trashList.folder = t })
+    root.pointedDesktop = ""
+    root.pointedTrash = ""
+    folderList.folder = Commons.Util.fileUrl(root.home)
+    trashList.folder = Commons.Util.fileUrl(root.home)
+    Qt.callLater(function () { root.probeExistence(); root.reloadReserved(); root.loadIcons() })
   }
 
   // The bars' room, from Hyprland: layer-shell margins are not visible to a plugin, and the icons must not hide under a bar.
@@ -168,13 +247,33 @@ Item {
     }
   }
   onScreenInfoChanged: reloadReserved()
-  Component.onCompleted: { reloadReserved(); loadIcons() }
+  Component.onCompleted: { syncItems(); reloadReserved(); loadIcons() }
   Connections {
     target: Hyprland
     // A bar appearing or going away: its layer opens or closes.
-    function onRawEvent(event) { if (event.name === "openlayer" || event.name === "closelayer") reservedTimer.restart() }
+    function onRawEvent(event) {
+      if (event.name === "openlayer" || event.name === "closelayer") reservedTimer.restart()
+      if (Model.coversIcons(event.name, event.data)) root.remapPending = true
+    }
   }
   Timer { id: reservedTimer; interval: 400; onTriggered: root.reloadReserved() }
+
+  // A video wallpaper maps a click layer of Omarchy's over this surface (see Model.coversIcons). The surface goes down to the
+  // Background layer and back to Bottom, which Hyprland stacks as the newest of the Bottom layer: no unmapping, so no icon is
+  // lost, and it waits while a name is typed, a menu is open or the pointer is dragging.
+  Timer {
+    interval: 250
+    repeat: true
+    running: root.remapPending
+    onTriggered: {
+      if (root.renamingPath !== "" || root.menuOpen || backdrop.banding) return
+      root.remapPending = false
+      root.deskLayer = WlrLayer.Background
+      backToBottom.restart()
+    }
+  }
+  // Not in the same turn of the event loop: the compositor must see the surface on the other layer in between.
+  Timer { id: backToBottom; interval: 100; onTriggered: root.deskLayer = WlrLayer.Bottom }
 
   // ------------------------------------------------------------ commands
 
@@ -205,7 +304,7 @@ Item {
   }
 
   function context(extra) {
-    var c = { home: root.home, desktopDir: root.desktopDir, trashDir: root.trashPath, terminalDir: root.desktopDir, entries: root.menuEntries }
+    var c = { home: root.home, desktopDir: root.desktopDir, trashDir: root.trashPath, desktopExists: root.desktopExists, entries: root.menuEntries }
     for (var key in extra) c[key] = extra[key]
     return c
   }
@@ -220,39 +319,70 @@ Item {
     return out
   }
 
+  // A launcher is run only if its file is executable right now (the icon may be a moment old); otherwise it opens like a file.
   function open(entry) {
     var argv = Model.argvFor("open", root.context({ entries: [entry] }))
-    if (argv) Quickshell.execDetached(argv)
+    if (!argv) return
+    if (entry.kind !== "launcher") { Quickshell.execDetached(argv); return }
+    root.run(Model.argvFor("check-exec", root.context({ entries: [entry] })), function (code) {
+      if (code === 0) Quickshell.execDetached(argv)
+      else { root.rebuild(); Quickshell.execDetached(Model.argvFor("open", root.context({ entries: [Model.entryFor({ name: entry.name, path: entry.path, isDir: false, executable: false })] }))) }
+    })
   }
 
+  // The name is picked from the icons on the desktop and from the names already tried: the folder list may not have caught up yet.
   function newFolder() {
+    var tried = []
     var attempt = function (tries) {
-      var names = root.files.map(function (e) { return e.name })
+      var names = root.files.map(function (e) { return e.name }).concat(tried)
       var name = Model.uniqueName(names, strings.t("name.new-folder"))
       var path = root.desktopDir + "/" + name
       root.run(Model.argvFor("mkdir-desktop", root.context()), function () {
         root.run(Model.argvFor("mkdir", root.context({ path: path })), function (code) {
           if (code === 0) {
             root.pendingRename = path
-            // A desktop folder that did not exist is watched only from now on.
-            if (root.files.length === 0) root.refresh()
+            // A desktop folder that did not exist is watched from now on.
+            root.probeExistence()
           } else if (tries > 0) {
-            root.refresh()
-            Qt.callLater(function () { attempt(tries - 1) })
+            tried.push(name)
+            attempt(tries - 1)
           }
         })
       })
     }
-    attempt(1)
+    attempt(2)
   }
 
+  // A rename that is refused (a name already used, not allowed, no permission) keeps the editor open on the old name, with a red hint.
+  // The editor stays up until the command has answered, so nothing is rebuilt under it.
+  property bool renameBusy: false
+  property int renameResets: 0
   function commitRename(entry, text) {
-    root.renamingPath = ""
-    if (!entry || text === entry.name) return
-    root.run(Model.argvFor("rename", root.context({ entries: [entry], name: text })), function (code) { if (code === 0) root.selected = [root.desktopDir + "/" + text] })
+    if (root.renameBusy) return
+    if (!entry || text === entry.name) { root.renamingPath = ""; return }
+    root.renameFailedPath = ""
+    var argv = Model.argvFor("rename", root.context({ entries: [entry], name: text }))
+    if (!argv) { root.renameFailed(entry); return }
+    root.renameBusy = true
+    root.run(argv, function (code) {
+      root.renameBusy = false
+      if (code === 0) {
+        root.selected = [Model.parentOf(entry.path) + "/" + text]
+        root.renamingPath = ""
+      } else root.renameFailed(entry)
+    })
+  }
+  function renameFailed(entry) {
+    root.renameFailedPath = entry.path
+    root.renameResets++        // the editor starts again on the old name
+    root.grabbing = false      // the keyboard is not taken back from a window the user went to
   }
   function cancelRename() { root.renamingPath = "" }
-  onRenamingPathChanged: { grabbing = renamingPath !== ""; if (grabbing) grabTimer.restart() }
+  onRenamingPathChanged: {
+    if (renamingPath === "") { renameFailedPath = ""; syncItems() }
+    grabbing = renamingPath !== "" && renameFailedPath === ""
+    if (grabbing) grabTimer.restart()
+  }
   Timer { id: grabTimer; interval: 300; onTriggered: root.grabbing = false }
   // A click elsewhere keeps the name that was typed, as a file manager does.
   function finishRename() {
@@ -275,7 +405,7 @@ Item {
       case "terminal": case "personalize": { var argv = Model.argvFor(id, root.context({ entries: [] })); if (argv) Quickshell.execDetached(argv); break }
       case "open": for (var i = 0; i < entries.length; i++) root.open(entries[i]); break
       case "rename": if (entries.length === 1) root.renamingPath = entries[0].path; break
-      case "delete": root.run(Model.argvFor("delete", root.context({ entries: entries })), function () { root.selected = [] }); break
+      case "delete": root.run(Model.argvFor("delete", root.context({ entries: entries })), function () { root.selected = []; root.probeExistence() }); break
     }
   }
 
@@ -301,7 +431,7 @@ Item {
         var item = iconRepeater.itemAt(i)
         if (!item) continue
         var p = item.mapToItem(null, 0, 0)
-        icons.push({ label: item.title, icon: item.iconSource, kind: item.entry.kind, path: item.entry.path, x: Math.round(p.x), y: Math.round(p.y), width: Math.round(item.width), height: Math.round(item.height), selected: item.selected, renaming: item.renaming })
+        icons.push({ label: item.title, icon: item.iconSource, kind: item.entry.kind, path: item.entry.path, x: Math.round(p.x), y: Math.round(p.y), width: Math.round(item.width), height: Math.round(item.height), selected: item.selected, renaming: item.renaming, failed: item.renameFailed })
       }
       var menu = null
       if (root.menuOpen) {
@@ -315,7 +445,7 @@ Item {
         menu = { x: Math.round(mainMenu.x), y: Math.round(mainMenu.y), width: Math.round(mainMenu.width), height: Math.round(mainMenu.height), rows: rows, submenu: subs }
       }
       return JSON.stringify({
-        desktopDir: root.desktopDir, screen: root.screenInfo ? root.screenInfo.name : "", window: { width: desk.width, height: desk.height },
+        desktopDir: root.desktopDir, desktopExists: root.desktopExists, trashExists: root.trashExists, trashFull: root.trashFull, layer: root.deskLayer, screen: root.screenInfo ? root.screenInfo.name : "", window: { width: desk.width, height: desk.height },
         reserved: root.reserved, selected: root.selected, renaming: root.renamingPath, icons: icons, menu: menu,
       })
     }
@@ -325,12 +455,12 @@ Item {
 
   PanelWindow {
     id: desk
-    visible: root.screenInfo !== null && root.desktopDir !== ""
+    visible: root.deskShown && root.screenInfo !== null && root.desktopDir !== ""
     screen: root.screenInfo
     color: "transparent"
     WlrLayershell.namespace: "omadows-desktop"
     // Above the wallpaper, below every window: a window always covers an icon, and a click on a window never reaches this.
-    WlrLayershell.layer: WlrLayer.Bottom
+    WlrLayershell.layer: root.deskLayer
     // The keyboard is taken only while a name is being typed: for a moment exclusively, so that it arrives without a click, then
     // on demand, so that a click on a window takes it back at once.
     WlrLayershell.keyboardFocus: root.renamingPath === "" ? WlrKeyboardFocus.None : root.grabbing ? WlrKeyboardFocus.Exclusive : WlrKeyboardFocus.OnDemand
@@ -407,6 +537,9 @@ Item {
           label: modelData.key ? strings.t(modelData.key) : modelData.label
           selected: root.selected.indexOf(modelData.path) >= 0
           renaming: root.renamingPath === modelData.path
+          renameFailed: root.renameFailedPath === modelData.path
+          failedHint: strings.t("rename.failed")
+          resets: root.renameResets
           onPressed: function (event) {
             root.finishRename()
             root.selected = event.button === Qt.RightButton ? Model.menuSelection(root.selected, modelData.path)

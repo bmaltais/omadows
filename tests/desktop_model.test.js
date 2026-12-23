@@ -22,7 +22,7 @@ test("the trash folder follows XDG_DATA_HOME when it is absolute", () => {
 test("entries: folders, files and launchers, with the icons to try", () => {
   const dir = m.entryFor({ name: "Photos", path: "/d/Photos", isDir: true });
   assert.deepEqual([dir.kind, dir.label, dir.icons[0]], ["dir", "Photos", "folder"]);
-  const app = m.entryFor({ name: "firefox.desktop", path: "/d/firefox.desktop", isDir: false });
+  const app = m.entryFor({ name: "firefox.desktop", path: "/d/firefox.desktop", isDir: false, executable: true });
   assert.deepEqual([app.kind, app.label], ["launcher", "firefox"]);
   const png = m.entryFor({ name: "a.PNG", path: "/d/a.PNG", isDir: false });
   assert.equal(png.icons[0], "image-x-generic");
@@ -145,8 +145,10 @@ const ctx = (extra) => ({ home: "/home/a", desktopDir: "/home/a/Desktop", trashD
 test("argv: opening goes through omarchy-launch-app, with the path as one element", () => {
   const dir = m.entryFor({ name: "A b; rm -rf ~", path: "/d/A b; rm -rf ~", isDir: true });
   assert.deepEqual(m.argvFor("open", ctx({ entries: [dir] })), ["omarchy-launch-app", "--", "gio", "open", "/d/A b; rm -rf ~"]);
-  const app = m.entryFor({ name: "x.desktop", path: "/d/x.desktop", isDir: false });
+  const app = m.entryFor({ name: "x.desktop", path: "/d/x.desktop", isDir: false, executable: true });
   assert.deepEqual(m.argvFor("open", ctx({ entries: [app] })), ["omarchy-launch-app", "--", "gio", "launch", "/d/x.desktop"]);
+  const plain = m.entryFor({ name: "x.desktop", path: "/d/x.desktop", isDir: false });
+  assert.deepEqual(m.argvFor("open", ctx({ entries: [plain] })), ["omarchy-launch-app", "--", "gio", "open", "/d/x.desktop"], "never gio launch");
   const [files, trash] = m.builtins("/home/a", "/home/a/.local/share/Trash/files", false);
   assert.deepEqual(m.argvFor("open", ctx({ entries: [files] })), ["omarchy-launch-app", "--", "gio", "open", "/home/a"]);
   assert.deepEqual(m.argvFor("open", ctx({ entries: [trash] })), ["omarchy-launch-app", "--", "gio", "open", "/home/a/.local/share/Trash/files"]);
@@ -166,15 +168,20 @@ test("argv: delete moves to the trash, never a built-in", () => {
 
 test("argv: rename, new folder, terminal, personalize", () => {
   const a = m.entryFor({ name: "a", path: "/d/a", isDir: false });
-  assert.deepEqual(m.argvFor("rename", ctx({ entries: [a], name: "new name" })), ["gio", "rename", "/d/a", "new name"]);
+  assert.deepEqual(m.argvFor("rename", ctx({ entries: [a], name: "new name" })), ["mv", "-T", "--update=none-fail", "--", "/d/a", "/d/new name"]);
+  // a name that starts with "-" is an operand after "--" and an absolute path: never an option (gio rename takes no "--")
+  assert.deepEqual(m.argvFor("rename", ctx({ entries: [a], name: "-rf" })), ["mv", "-T", "--update=none-fail", "--", "/d/a", "/d/-rf"]);
+  assert.equal(m.argvFor("rename", ctx({ entries: [a], name: ".." })), null);
   assert.equal(m.argvFor("rename", ctx({ entries: [a], name: "x/y" })), null);
   assert.equal(m.argvFor("rename", ctx({ entries: [a], name: "" })), null);
   assert.equal(m.argvFor("rename", ctx({ entries: m.builtins("/h", "/t", false).slice(0, 1), name: "x" })), null);
   assert.deepEqual(m.argvFor("mkdir-desktop", ctx()), ["mkdir", "-p", "--", "/home/a/Desktop"]);
   assert.deepEqual(m.argvFor("mkdir", ctx({ path: "/home/a/Desktop/New folder" })), ["mkdir", "--", "/home/a/Desktop/New folder"]);
   assert.equal(m.argvFor("mkdir", ctx({ path: "New folder" })), null);
-  assert.deepEqual(m.argvFor("terminal", ctx({ terminalDir: "/home/a/Desktop" })), ["omarchy-launch-terminal", "--dir=/home/a/Desktop"]);
-  assert.deepEqual(m.argvFor("terminal", ctx({ terminalDir: "nope" })), ["omarchy-launch-terminal", "--dir=/home/a"]);
+  assert.deepEqual(m.argvFor("terminal", ctx({ desktopExists: true })), ["omarchy-launch-terminal", "--dir=/home/a/Desktop"]);
+  assert.deepEqual(m.argvFor("terminal", ctx({ desktopExists: false })), ["omarchy-launch-terminal", "--dir=/home/a"], "no desktop folder yet: the home folder");
+  assert.deepEqual(m.argvFor("terminal", ctx()), ["omarchy-launch-terminal", "--dir=/home/a"]);
+  assert.deepEqual(m.argvFor("terminal", ctx({ desktopExists: true, desktopDir: "nope" })), ["omarchy-launch-terminal", "--dir=/home/a"]);
   assert.deepEqual(m.argvFor("personalize", ctx()), ["omarchy-menu", "summon", "appearance"]);
   const wallpaper = m.argvFor("wallpaper", ctx());
   assert.deepEqual(wallpaper.slice(0, 4), ["omarchy-shell", "shell", "summon", "omarchy.image-picker"]);
@@ -222,4 +229,64 @@ test("the best file for each icon: the first theme that has it, svg over png, th
   assert.equal(sized.f, "/t/Win/places/scalable/f.svg");
   assert.equal(m.pickIcons(["/t/Win/places/16/f.svg", "/t/Win/places/48/f.svg"].join("\n"), ["/t/Win"]).f, "/t/Win/places/48/f.svg");
   assert.deepEqual(m.pickIcons("", dirs), {});
+});
+
+test("a .desktop file runs only when it is executable: otherwise it is a plain file under its real name", () => {
+  const disguised = m.entryFor({ name: "invoice.desktop", path: "/d/invoice.desktop", isDir: false, executable: false });
+  assert.deepEqual([disguised.kind, disguised.label], ["file", "invoice.desktop"]);
+  assert.equal(disguised.icons[0], "text-x-generic", "not the Icon= of the file");
+  assert.equal(m.entryFor({ name: "invoice.desktop", path: "/d/invoice.desktop", isDir: false }).kind, "file", "unknown: not a launcher");
+  assert.equal(m.entryFor({ name: "a.desktop", path: "/d/a.desktop", isDir: false, executable: "yes" }).kind, "file", "only true counts");
+  const real = m.entryFor({ name: "term.desktop", path: "/d/term.desktop", isDir: false, executable: true });
+  assert.deepEqual([real.kind, real.label], ["launcher", "term"]);
+  assert.equal(m.entryFor({ name: "x.desktop", path: "/d/x.desktop", isDir: true, executable: true }).kind, "dir");
+  // the entries of a folder: only the probe's executable paths are launchers
+  const list = m.desktopEntries(
+    [{ name: "invoice.desktop", path: "/d/invoice.desktop", isDir: false }, { name: "term.desktop", path: "/d/term.desktop", isDir: false }],
+    "/d", m.toSet(["/d/term.desktop"]));
+  assert.deepEqual(list.map((e) => [e.label, e.kind]), [["invoice.desktop", "file"], ["term", "launcher"]]);
+  // the re-check at the double click: an argv of test, exit 0 for an executable regular file
+  assert.deepEqual(m.argvFor("check-exec", ctx({ entries: [real] })), ["test", "-f", "/d/term.desktop", "-a", "-x", "/d/term.desktop"]);
+  assert.equal(m.argvFor("check-exec", ctx({ entries: [{ path: "rel" }] })), null);
+});
+
+test("the probes are argv lists, and their output is read NUL by NUL", () => {
+  assert.deepEqual(m.executablesArgv("/d x"), ["find", "-L", "/d x", "-maxdepth", "1", "-type", "f", "-name", "*.desktop", "-executable", "-print0"]);
+  assert.deepEqual(m.existsArgv(["/a", "rel", "/b"]), ["find", "-L", "/a", "/b", "-maxdepth", "0", "-type", "d", "-print0"]);
+  assert.deepEqual(m.parseNulList("/d/a\0/d/b\nc\0\0junk\0"), ["/d/a", "/d/b\nc"], "a newline in a name is part of the name");
+  assert.deepEqual(m.parseNulList(""), []);
+});
+
+test("a list from another folder is never trusted (Qt shows the working directory for a folder that is empty or missing)", () => {
+  const home = [{ name: "notes.txt", path: "/home/a/notes.txt", isDir: false }, { name: "Desktop", path: "/home/a/Desktop", isDir: true }];
+  assert.deepEqual(m.desktopEntries(home, "/home/a/Desktop", {}), [], "the home folder's files are not the desktop's");
+  assert.deepEqual(m.desktopEntries(home, "", {}), [], "no desktop folder resolved yet");
+  const mixed = home.concat([{ name: "x", path: "/home/a/Desktop/x", isDir: false }, { name: "y", path: "/home/a/Desktop/sub/y", isDir: false }]);
+  assert.deepEqual(m.desktopEntries(mixed, "/home/a/Desktop", {}).map((e) => e.path), ["/home/a/Desktop/x"], "direct children only");
+  // the trash
+  const t = "/home/a/.local/share/Trash/files";
+  assert.equal(m.trashHasEntries(t + "/old.txt", t, true), true);
+  assert.equal(m.trashHasEntries("/home/a/notes.txt", t, true), false, "a list of the home folder is not a full trash");
+  assert.equal(m.trashHasEntries(t + "/old.txt", t, false), false, "no trash folder: empty");
+  assert.equal(m.trashHasEntries("", t, true), false);
+  assert.equal(m.parentOf("/a/b/c"), "/a/b");
+  assert.equal(m.parentOf("/a"), "");
+});
+
+test("the same list does not rebuild the icons (a rename would be lost)", () => {
+  const e = (name, isDir) => m.entryFor({ name, path: "/d/" + name, isDir });
+  assert.equal(m.sameEntries([e("a"), e("b", true)], [e("a"), e("b", true)]), true);
+  assert.equal(m.sameEntries([e("a")], [e("a"), e("b")]), false);
+  assert.equal(m.sameEntries([e("a")], [e("b")]), false);
+  assert.equal(m.sameEntries(m.builtins("/h", "/t", false), m.builtins("/h", "/t", true)), false, "the trash icon changed");
+  assert.equal(m.sameEntries(m.builtins("/h", "/t", true), m.builtins("/h", "/t", true)), true);
+});
+
+test("Omarchy's video wallpaper layer: only its own namespace opening re-stacks our surface", () => {
+  assert.equal(m.coversIcons("openlayer", "omarchy-background"), true);
+  assert.equal(m.coversIcons("openlayer", "omarchy-background\n"), true);
+  assert.equal(m.coversIcons("closelayer", "omarchy-background"), false);
+  assert.equal(m.coversIcons("openlayer", "omadows-desktop"), false, "our own layer opening must not loop");
+  assert.equal(m.coversIcons("openlayer", "omarchy-background-x"), false);
+  assert.equal(m.coversIcons("openlayer", undefined), false);
 });

@@ -14,6 +14,10 @@ Item {
   property string label: ""
   property bool selected: false
   property bool renaming: false
+  property bool renameFailed: false   // the last name was refused: a red border and a hint under the editor
+  property string failedHint: ""
+  property int resets: 0              // counts up when a refused rename starts the editor over
+  onResetsChanged: beginEdit()
   property int iconSize: 48
   property var iconMap: ({})          // generic icon name -> file, found by the service in the icon theme
   readonly property alias pointer: mouse
@@ -95,7 +99,7 @@ Item {
     radius: 4
     color: Commons.Color.popups.background
     border.width: 2
-    border.color: Commons.Color.accent
+    border.color: icon.renameFailed ? "#e5484d" : Commons.Color.accent
 
     TextInput {
       id: field
@@ -119,7 +123,27 @@ Item {
     }
   }
 
-  onRenamingChanged: {
+  Text {
+    visible: icon.renaming && icon.renameFailed
+    anchors { top: editor.bottom; topMargin: Style.space(2); horizontalCenter: parent.horizontalCenter }
+    width: parent.width - Style.space(4)
+    horizontalAlignment: Text.AlignHCenter
+    textFormat: Text.PlainText
+    text: icon.failedHint
+    wrapMode: Text.Wrap
+    maximumLineCount: 2
+    elide: Text.ElideRight
+    color: "#ff6b6b"
+    style: Text.Raised
+    styleColor: "#d0000000"
+    font.family: Style.font.family
+    font.pixelSize: Style.font.body
+  }
+
+  onRenamingChanged: beginEdit()
+  // An icon made while its rename is already on (the list was rebuilt) starts its editor too.
+  Component.onCompleted: beginEdit()
+  function beginEdit() {
     if (!renaming) return
     field.text = entry.name || label
     field.hadFocus = false
