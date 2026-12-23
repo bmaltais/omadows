@@ -294,13 +294,16 @@ function hits(positions, cell, rect) {
 // ---------------------------------------------------------------- remembered places, dragging
 
 // An icon sits in a cell {col, row} of the grid (column 0 is the left edge, row 0 the top). Where it sits is remembered per entry
-// in a small file of the user's state folder (never in the desktop folder), and `stored` is that memory: key -> [col, row]. What is
-// drawn is always `arrange(...)`, a pure function of the entries, the memory, the grid and the auto-arrange switch, so a smaller
-// screen only moves icons on the screen: the memory is changed only by a drop (and by a rename, which carries it to the new name).
+// in a small file of the user's state folder (never in the desktop folder), and `stored` is that memory for the screen size in use:
+// key -> [col, row]. The file keeps one such memory per screen size (`layouts`: "WIDTHxHEIGHT" -> stored), so a monitor or a
+// resolution keeps its own places and switching back restores them. What is drawn is always `arrange(...)`, a pure function of the
+// entries, the memory, the grid and the auto-arrange switch, so a smaller screen only moves icons on the screen: the memory is
+// changed only by a drop (and by a rename, which carries it to the new name).
 
-var STATE_VERSION = 1;
+var STATE_VERSION = 2;
 var MAX_CELL = 10000;       // a stored cell beyond this is garbage, not a place
 var MAX_STORED = 5000;      // and a file with more entries than this is not ours
+var MAX_LAYOUTS = 64;       // as is one with more screen sizes than this (the rest are ignored)
 
 // ${XDG_STATE_HOME:-~/.local/state}/omadows/desktop-icons.json (XDG_STATE_HOME counts only when it is absolute).
 function stateFilePath(home, xdgStateHome) {
@@ -395,12 +398,12 @@ function placeCells(cells, cell, margin) {
   return cells.map(function (c) { return { x: margin + c.col * cell.width, y: margin + c.row * cell.height, col: c.col, row: c.row }; });
 }
 
-// The memory after the icons `movedKeys` were dropped `delta` ({col, row}) cells from where they sat (`placed`, the cell of each of
-// `keys` as drawn). The group keeps its shape and is held inside the grid; each moved icon takes its target cell, or the nearest free
-// one when another icon (one that did not move) has it. The icons that had no remembered cell are remembered where they are drawn,
-// so that moving one icon does not let a later change of the folder shuffle the others. null when nothing changed.
-function drop(stored, keys, placed, movedKeys, delta, grid) {
-  var moved = {}, taken = {}, i;
+// Where the icons `movedKeys` land when dropped `delta` ({col, row}) cells from where they sat (`placed`, the cell of each of `keys`
+// as drawn): { key: {col, row} }. The group keeps its shape and is held inside the grid; each moved icon takes its target cell, or the
+// nearest free one when another icon (one that did not move) has it. This is what the drop hint outlines while dragging and what a
+// drop remembers.
+function landing(keys, placed, movedKeys, delta, grid) {
+  var moved = {}, taken = {}, out = {}, i;
   movedKeys.forEach(function (k) { moved[k] = true; });
   var lo = { col: -Infinity, row: -Infinity }, hi = { col: Infinity, row: Infinity };
   for (i = 0; i < keys.length; i++) {
@@ -411,17 +414,28 @@ function drop(stored, keys, placed, movedKeys, delta, grid) {
   }
   var dc = lo.col <= hi.col ? Math.min(Math.max(delta.col, lo.col), hi.col) : delta.col;
   var dr = lo.row <= hi.row ? Math.min(Math.max(delta.row, lo.row), hi.row) : delta.row;
+  for (i = 0; i < keys.length; i++) {
+    if (!moved[keys[i]]) continue;
+    var target = { col: placed[i].col + dc, row: placed[i].row + dr };
+    if (!inGrid(target.col, target.row, grid) || taken[cellKey(target.col, target.row)]) target = nearestFree(target, taken, grid);
+    taken[cellKey(target.col, target.row)] = true;
+    out[keys[i]] = target;
+  }
+  return out;
+}
+
+// The memory after the icons `movedKeys` were dropped (see `landing`). The icons that had no remembered cell are remembered where they
+// are drawn, so that moving one icon does not let a later change of the folder shuffle the others. null when nothing changed.
+function drop(stored, keys, placed, movedKeys, delta, grid) {
+  var lands = landing(keys, placed, movedKeys, delta, grid);
   var next = {}, changed = false;
   for (var key in stored) next[key] = stored[key];
-  for (i = 0; i < keys.length; i++) {
-    var k = keys[i], target;
-    if (moved[k]) {
-      target = { col: placed[i].col + dc, row: placed[i].row + dr };
-      if (!inGrid(target.col, target.row, grid) || taken[cellKey(target.col, target.row)]) target = nearestFree(target, taken, grid);
-      taken[cellKey(target.col, target.row)] = true;
+  for (var i = 0; i < keys.length; i++) {
+    var k = keys[i];
+    if (Object.prototype.hasOwnProperty.call(lands, k)) {
       var was = storedCell(stored, k);
-      if (!was || was.col !== target.col || was.row !== target.row) changed = true;
-      next[k] = [target.col, target.row];
+      if (!was || was.col !== lands[k].col || was.row !== lands[k].row) changed = true;
+      next[k] = [lands[k].col, lands[k].row];
     } else if (!storedCell(stored, k)) {
       next[k] = [placed[i].col, placed[i].row];
       changed = true;
@@ -430,11 +444,53 @@ function drop(stored, keys, placed, movedKeys, delta, grid) {
   return changed ? next : null;
 }
 
-// Only the entries in `presentKeys` stay in the memory (what is gone from the desktop is forgotten when the file is written).
+// The key of a screen size: its logical width and height in pixels (what Qt reports, so a scale factor is already in it: the same
+// grid, the same layout). "" for a size that is not a real one.
+function sizeKey(width, height) {
+  var w = Math.round(+width), h = Math.round(+height);
+  return w >= 1 && h >= 1 && w <= 99999 && h <= 99999 ? w + "x" + h : "";
+}
+function validSizeKey(key) { return /^[1-9]\d{0,4}x[1-9]\d{0,4}$/.test(String(key)); }
+
+// The memory of one screen size ({} for one never seen: the automatic layout), and the layouts with that size's memory replaced
+// (the same object for no size).
+function layoutOf(layouts, size) {
+  return Object.prototype.hasOwnProperty.call(layouts || {}, size) ? layouts[size] : {};
+}
+function withLayout(layouts, size, cells) {
+  if (!validSizeKey(size)) return layouts;
+  var next = {};
+  for (var key in layouts) next[key] = layouts[key];
+  next[size] = cells;
+  return next;
+}
+
+// Only the entries in `presentKeys` stay in the memory (what is gone from the desktop is forgotten when the file is written), in
+// one screen size's memory and in all of them; a size left with nothing is dropped.
 function pruneStored(stored, presentKeys) {
   var keep = {}, out = {};
   presentKeys.forEach(function (k) { keep[k] = true; });
   for (var key in stored) if (keep[key]) out[key] = stored[key];
+  return out;
+}
+function pruneLayouts(layouts, presentKeys) {
+  var out = {};
+  for (var size in layouts) {
+    var kept = pruneStored(layouts[size], presentKeys);
+    if (Object.keys(kept).length > 0) out[size] = kept;
+  }
+  return out;
+}
+
+// The memory without `keys`, in every screen size: files that were moved off the desktop.
+function forgetKeys(layouts, keys) {
+  var gone = {}, out = {};
+  keys.forEach(function (k) { gone[k] = true; });
+  for (var size in layouts) {
+    var kept = {};
+    for (var key in layouts[size]) if (!gone[key]) kept[key] = layouts[size][key];
+    out[size] = kept;
+  }
   return out;
 }
 
@@ -449,35 +505,117 @@ function renameKey(stored, oldKey, newKey, fallback) {
   return next;
 }
 
+// The same for every screen size's memory (`fallback` is for the size in use `size` only: the one the cell was drawn on); null when
+// there is nothing to carry.
+function renameLayouts(layouts, size, oldKey, newKey, fallback) {
+  var out = {}, changed = false;
+  for (var other in layouts) {
+    var moved = renameKey(layouts[other], oldKey, newKey, other === size ? fallback : null);
+    out[other] = moved === null ? layouts[other] : moved;
+    if (moved !== null) changed = true;
+  }
+  if (!Object.prototype.hasOwnProperty.call(out, size) && validSizeKey(size)) {
+    var first = renameKey({}, oldKey, newKey, fallback);
+    if (first !== null) { out[size] = first; changed = true; }
+  }
+  return changed ? out : null;
+}
+
 function validCellNumber(n) { return typeof n === "number" && isFinite(n) && Math.floor(n) === n && n >= 0 && n <= MAX_CELL; }
 
-// The file's text -> { autoArrange, cells }. Anything wrong with it (not JSON, not an object, a bad entry) is ignored: a file that
-// cannot be read is as good as none, and the next write replaces it. An entry with a bad cell is dropped, the others kept.
-function parseState(text) {
-  var out = { autoArrange: false, cells: {} };
-  var data;
-  try { data = JSON.parse(String(text || "")); } catch (error) { return out; }
-  if (!data || typeof data !== "object" || Array.isArray(data)) return out;
-  out.autoArrange = data.autoArrange === true;
-  var cells = data.cells;
+// One memory from its JSON object: an entry with a bad cell is dropped, the others kept; a bad object is none.
+function parseCells(cells) {
+  var out = {};
   if (!cells || typeof cells !== "object" || Array.isArray(cells)) return out;
   var keys = Object.keys(cells);
   if (keys.length > MAX_STORED) return out;
   keys.forEach(function (key) {
     var v = cells[key];
     if (Array.isArray(v) && v.length === 2 && validCellNumber(v[0]) && validCellNumber(v[1]) && (key === "files" || key === "trash" || /^name:./.test(key)))
-      out.cells[key] = [v[0], v[1]];
+      out[key] = [v[0], v[1]];
   });
   return out;
 }
 
-// { autoArrange, cells } -> the file's text, one entry to a line, keys in order (so that the file only changes when something did).
-function serializeState(autoArrange, stored) {
-  var lines = Object.keys(stored || {}).sort().map(function (key) {
-    return "  " + JSON.stringify(key) + ": [" + stored[key][0] + ", " + stored[key][1] + "]";
+// The file's text -> { autoArrange, layouts, legacy }. Version 2 has `layouts` (size -> memory). Version 1 had one memory, `cells`, for
+// whatever screen there was: it is returned as `legacy`, and the service files it under the size in use (the one place a size is
+// known). Anything wrong with the file (not JSON, not an object, a bad entry or size) is ignored: a file that cannot be read is as
+// good as none, and the next write replaces it.
+function parseState(text) {
+  var out = { autoArrange: false, layouts: {}, legacy: null };
+  var data;
+  try { data = JSON.parse(String(text || "")); } catch (error) { return out; }
+  if (!data || typeof data !== "object" || Array.isArray(data)) return out;
+  out.autoArrange = data.autoArrange === true;
+  var layouts = data.layouts;
+  if (layouts && typeof layouts === "object" && !Array.isArray(layouts)) {
+    Object.keys(layouts).filter(validSizeKey).slice(0, MAX_LAYOUTS).forEach(function (size) { out.layouts[size] = parseCells(layouts[size]); });
+  } else if (data.cells !== undefined) {
+    var legacy = parseCells(data.cells);
+    if (Object.keys(legacy).length > 0) out.legacy = legacy;
+  }
+  return out;
+}
+
+// { autoArrange, layouts } -> the file's text, one entry to a line, sizes and keys in order (so that the file only changes when
+// something did).
+function serializeState(autoArrange, layouts) {
+  var sizes = Object.keys(layouts || {}).filter(validSizeKey).sort().map(function (size) {
+    var lines = Object.keys(layouts[size]).sort().map(function (key) {
+      return "   " + JSON.stringify(key) + ": [" + layouts[size][key][0] + ", " + layouts[size][key][1] + "]";
+    });
+    return "  " + JSON.stringify(size) + ": {" + (lines.length > 0 ? "\n" + lines.join(",\n") + "\n  " : "") + "}";
   });
-  return "{\n \"version\": " + STATE_VERSION + ",\n \"autoArrange\": " + (autoArrange === true ? "true" : "false") + ",\n \"cells\": {" +
-    (lines.length > 0 ? "\n" + lines.join(",\n") + "\n " : "") + "}\n}\n";
+  return "{\n \"version\": " + STATE_VERSION + ",\n \"autoArrange\": " + (autoArrange === true ? "true" : "false") + ",\n \"layouts\": {" +
+    (sizes.length > 0 ? "\n" + sizes.join(",\n") + "\n " : "") + "}\n}\n";
+}
+
+// ---------------------------------------------------------------- dropping onto an icon
+
+// The cell under a point {x, y} of the icon area (col or row -1 or less, or past the grid, for a point outside it).
+function cellAt(point, cell, margin) {
+  return { col: Math.floor((point.x - margin) / cell.width), row: Math.floor((point.y - margin) / cell.height) };
+}
+
+function indexAtCell(cells, col, row) {
+  for (var i = 0; i < cells.length; i++) if (cells[i].col === col && cells[i].row === row) return i;
+  return -1;
+}
+
+// Whether `src` (a real file of the desktop) may be moved into `dest` (a real folder of it): never a built-in entry (Files and Trash
+// are not files), never a folder into itself or one of its own descendants, and not into the folder it is in already.
+function canMoveInto(src, dest) {
+  if (!src || !dest || src.builtin || dest.builtin || dest.kind !== "dir") return false;
+  if (!isSafePath(src.path) || !isSafePath(dest.path) || !validName(src.name)) return false;
+  var s = trimSlash(src.path), d = trimSlash(dest.path);
+  if (d === s || d.indexOf(s + "/") === 0) return false;
+  return parentOf(s) !== d;
+}
+
+// What a drop does, from where the pointer is (`pointerCell`): { kind: "place" } (the icons take the nearest free cells), { kind: "into",
+// target, items } (the real files among them are moved into that folder), { kind: "trash", items } (moved to the trash), or
+// { kind: "none" } (a drop on a folder or the Trash that moves nothing: the icons stay where they were). Only a folder of the
+// desktop and the Trash take a drop; Files, a file, a launcher, an empty cell, or one of the dragged icons is a place to drop.
+function dropAction(entries, cells, moved, pointerCell) {
+  var index = indexAtCell(cells, pointerCell.col, pointerCell.row);
+  var target = index < 0 ? null : entries[index];
+  if (!target || moved.some(function (e) { return e.path === target.path; })) return { kind: "place" };
+  if (target.kind === "dir") {
+    var items = moved.filter(function (e) { return canMoveInto(e, target); });
+    return items.length > 0 ? { kind: "into", target: target, items: items } : { kind: "none" };
+  }
+  if (target.kind === "trash") {
+    var real = moved.filter(function (e) { return !e.builtin && isSafePath(e.path); });
+    return real.length > 0 ? { kind: "trash", items: real } : { kind: "none" };
+  }
+  return { kind: "place" };
+}
+
+// The whole plan of a drop, for the hint while dragging and for the drop itself: the action, and for "place" where each icon lands
+// ({ key: {col, row} }).
+function planDrop(entries, keys, placed, moved, pointerCell, delta, grid) {
+  var action = dropAction(entries, placed, moved, pointerCell);
+  return { action: action, landing: action.kind === "place" ? landing(keys, placed, moved.map(entryKey), delta, grid) : {} };
 }
 
 // The selection when the left button goes down on `path`, and what it becomes when the button comes up without a drag ("onRelease",
@@ -618,6 +756,20 @@ function argvFor(action, ctx) {
       var target = parentOf(entries[0].path) + "/" + String(ctx.name);
       return isSafePath(target) ? ["mv", "-T", "--update=none-fail", "--", entries[0].path, target] : null;
     }
+    // A file into a folder of the desktop: never replaces or merges (none-fail refuses, exit 1, whatever is there, a dangling link
+    // too), `-t` makes the folder a folder (an error when it is not one) and mv itself refuses a folder into its own descendant;
+    // a link is moved as a link. Run after "move-free", which tells a taken name from any other failure (older coreutils skip
+    // with exit 0 instead of failing).
+    case "move": {
+      if (entries.length !== 1 || !canMoveInto(entries[0], ctx.target)) return null;
+      return ["mv", "--update=none-fail", "-t", ctx.target.path, "--", entries[0].path];
+    }
+    // Exit 0 when nothing of that name (not even a dangling link) is in the folder yet.
+    case "move-free": {
+      if (entries.length !== 1 || !canMoveInto(entries[0], ctx.target)) return null;
+      var there = trimSlash(ctx.target.path) + "/" + entries[0].name;
+      return isSafePath(there) ? ["test", "!", "-e", there, "-a", "!", "-L", there] : null;
+    }
     // Re-checked at the moment of a double click on a launcher: exit 0 only for an executable regular file (links followed).
     case "check-exec":
       return entries.length === 1 && isSafePath(entries[0].path) ? ["test", "-f", entries[0].path, "-a", "-x", entries[0].path] : null;
@@ -633,7 +785,9 @@ if (typeof module !== "undefined" && module.exports) {
     entryFor: entryFor, iconNames: iconNames, parseLauncher: parseLauncher, compareNames: compareNames, sortEntries: sortEntries,
     rowsFor: rowsFor, layout: layout, hits: hits, pressSelection: pressSelection, menuSelection: menuSelection,
     stateFilePath: stateFilePath, entryKey: entryKey, gridFor: gridFor, dropDelta: dropDelta, nearestFree: nearestFree,
-    firstFree: firstFree, arrange: arrange, placeCells: placeCells, drop: drop, pruneStored: pruneStored, renameKey: renameKey,
+    firstFree: firstFree, arrange: arrange, placeCells: placeCells, drop: drop, landing: landing, pruneStored: pruneStored, renameKey: renameKey,
+    sizeKey: sizeKey, layoutOf: layoutOf, withLayout: withLayout, pruneLayouts: pruneLayouts, renameLayouts: renameLayouts, forgetKeys: forgetKeys, cellAt: cellAt,
+    indexAtCell: indexAtCell, canMoveInto: canMoveInto, dropAction: dropAction, planDrop: planDrop,
     parseState: parseState, serializeState: serializeState,
     primaryScreen: primaryScreen, reservedOf: reservedOf, uniqueName: uniqueName, validName: validName, desktopMenu: desktopMenu,
     iconMenu: iconMenu, argvFor: argvFor, NEW_FOLDER: NEW_FOLDER, themeFromGsettings: themeFromGsettings, iconThemes: iconThemes,

@@ -40,7 +40,7 @@ A **shell plugin** (`plugin-desktop/`, id `io.github.bmaltais.omadows-desktop`, 
   are there, because they are not windows.
 - **Menus on a second `PanelWindow` on the Overlay layer**, shown only while a menu is open, so a menu lies over windows and a click
   anywhere outside it closes it.
-- **No keyboard focus**, except while an icon is being renamed (below).
+- **No keyboard focus**, except while an icon is being renamed or dragged (below).
 - **One monitor: the leftmost (then topmost) one**, whatever has the focus, so icons never jump when the focus moves. Hyprland has no
   primary monitor.
 - **Icons go inside the room the bars leave** (`hyprctl -j monitors` → `reserved`, read again when a layer opens or closes), so none
@@ -63,19 +63,52 @@ A **shell plugin** (`plugin-desktop/`, id `io.github.bmaltais.omadows-desktop`, 
     (`dropDelta`, rounded): a group keeps its shape and is stopped by the edge of the grid. A drag never selects anew, opens or renames:
     a double click that turns into a drag opens nothing (the open waits for the button to come up, and only without a drag), and a press on
     one icon of a selection keeps the selection (so all of it can be dragged) and settles on that icon only on release without a drag
-    (`pressSelection`). Dragging an icon onto a folder to move the file into it, and out to another application, are not done: a drag only
-    repositions.
+    (`pressSelection`). Dragging out to another application is not done.
+  - *Escape cancels a drag* (written 2026-12-23). The plugin asks for the keyboard **on demand** while an icon is dragged and for no other
+    reason than a rename; the binding is a function of `dragging` alone, so every end of a drag gives it back: a release, Escape, the
+    pointer grab lost (`MouseArea.onCanceled`), a menu opened, the desktop hidden, a rename started, the screen or its size changing.
+    Escape (`Keys.onEscapePressed` on an item that has the focus for the drag) puts everything back: the icons were never moved, only
+    copies, and the rest of the gesture, release included, does nothing (`endDrag` ignores a drag that is not on). **Not Exclusive**: asking
+    for the keyboard exclusively in the middle of a drag made Hyprland end the pointer's grab at once (measured in the nested session: the
+    drop came after about 10 px); on demand keeps the grab, and Escape reached the plugin with another window holding the keyboard (a
+    `foot` window took the text typed before and after; the Escape went to the plugin only).
+  - *The drop hint.* While dragging, the cell each dragged icon will take is outlined with a faint accent tint (the selection plate's
+    style) and moves with the pointer: it is the cell `Model.landing` computes, the one the drop will remember (the nearest free cell when
+    the pointer is over a taken one). Over a folder or the Trash that would take the drop, that icon gets a stronger plate instead and no
+    cell is outlined.
+  - *A drop onto an icon* (`Model.dropAction`, decided by the cell under the **pointer**, not the dragged icon's): onto a **folder of the
+    desktop** (a real directory entry) the files are moved into it; onto the **Trash** they are trashed (`gio trash`, as Delete does, one
+    call per icon so a refusal is told per icon); onto Files, a file, a launcher, an empty cell or the dragged icons' own cells it is the
+    repositioning drop above. Files and Trash are never moved: dragged with real files onto a folder or the Trash they stay and the files
+    go; dragged alone onto one, nothing happens.
+    - A move is `mv --update=none-fail -t FOLDER -- SRC`, one argv per icon, absolute paths, `--` before the operand, never a shell string.
+      It **never replaces or merges** (measured with coreutils 9.12: `none-fail` refuses with exit 1 for any existing name, an empty
+      folder of that name and a dangling link included; mv itself refuses a folder into its own subfolder; a symlink is moved as a
+      link, a leading dash is only a name). Before the `mv`, `test ! -e DEST -a ! -L DEST` tells a taken name from any other failure:
+      the icon stays and its name is replaced for 3.5 s by a red **Already exists** (or **Could not move** for any other refusal), the
+      style of the rename's red hint. The rules (`Model.canMoveInto`) also refuse a built-in entry, a folder into itself or one of its own
+      descendants, into something that is not a folder, and into the folder it is in. Coreutils older than 9.5 skip a taken name with
+      exit 0 instead of failing; the name check before it still catches that case.
+    - The remembered places of the files that left the desktop are dropped at once, in every screen size (`Model.forgetKeys`).
+    - Not done: a drop onto a folder while *Auto arrange icons* is on (dragging is off then), and a drop onto a `.desktop` launcher
+      (a launcher is not a folder).
   - *Two icons never share a cell.* An icon dropped on a cell that another icon holds takes the **nearest free cell** (distance in cells; on a
     tie the higher row, then the left one). The cell it came from counts as free, so a drop on a neighbour may bring it back where it was.
     Files and Trash move like the others (they are entries; Files and Trash are never renamed or deleted).
   - *Remembered per entry*, in `${XDG_STATE_HOME:-~/.local/state}/omadows/desktop-icons.json`, never in the desktop folder. The key is `files`,
     `trash`, or `name:` + the file name (not the kind, so a `chmod +x` that makes a launcher keeps the place); the value is the cell
-    `[col, row]` (column 0 at the left edge, row 0 at the top):
+    `[col, row]` (column 0 at the left edge, row 0 at the top). **One layout per screen size** (version 2): the memory is filed under the
+    monitor's logical size in pixels, `"WIDTHxHEIGHT"` as Qt reports it (a scale factor is already in it, so the same grid is the same
+    layout), and switching to another monitor or resolution keeps each one's own places:
     ```json
-    { "version": 1, "autoArrange": false, "cells": { "files": [4, 1], "name:holiday.png": [0, 5] } }
+    { "version": 2, "autoArrange": false, "layouts": { "1920x1080": { "files": [4, 1], "name:holiday.png": [0, 5] }, "1280x800": { "files": [0, 0] } } }
     ```
+    A size never seen has nothing remembered: it starts from the automatic layout, and the first drop on it remembers where the icons are.
+    `autoArrange` is one switch for all sizes. A **version 1** file (one `cells` map for any screen, written by the first version of the drag)
+    is read as it was: its map becomes the entry of the size in use at the first start (`parseState` returns it as `legacy`; the service
+    files it under `sizeKey`), and the next write is version 2. Nothing is written just for the migration. At most 64 sizes are read.
     It is read once at start and written (a temporary file, then a rename: FileView's `atomicWrites`; the folder is made first) when an icon is
-    dropped, a file is renamed (it keeps its place under the new name) or Auto arrange is switched. Nothing is written otherwise, and
+    dropped, a file is renamed (it keeps its place under the new name, in every size) or Auto arrange is switched. Nothing is written otherwise, and
     nothing is read from or written to the desktop folder. A file that is missing, not JSON, or not an object counts as none; an entry with a
     bad cell is dropped and the others kept; the next write replaces what was wrong. Nothing in it can be an escape: the file holds numbers
     and names, and the names are only compared.
@@ -85,7 +118,7 @@ A **shell plugin** (`plugin-desktop/`, id `io.github.bmaltais.omadows-desktop`, 
     remembered cell (a new file) takes the first free cell in the automatic order (down a column, then to the right). More icons than cells
     carry on past the last column, as the automatic layout always did. On a drop, the icons with no remembered cell are remembered where they
     are drawn, so that moving one icon does not let a later change of the folder shuffle the others.
-  - *Forgetting.* At each write the memory keeps only the entries on the desktop now, and only while the desktop folder exists and its listing
+  - *Forgetting.* At each write the memory (of every size) keeps only the entries on the desktop now, and only while the desktop folder exists and its listing
     is ready (a missing or still loading folder lists nothing, and that must not erase the memory). A file taken off the desktop and put back
     later has therefore lost its place when something was written in between.
   - *Auto arrange icons* (right-click on the empty desktop, a switch with a tick; default **off**, so free positioning, as Windows): on, the
@@ -141,14 +174,15 @@ A **shell plugin** (`plugin-desktop/`, id `io.github.bmaltais.omadows-desktop`, 
 | Mime icons through `gio info` per file | A process per file; an extension table is enough for a desktop and is tested. |
 | A GTK or Qt Widgets menu | Not themeable like the shell's; the menu is plain QML in the shell's own style. |
 | `Exclusive` keyboard focus during a rename | An invisible text field would hold the keyboard hostage until it ends. Used for the first 300 ms only (Hyprland then gives the keyboard to the field without a click), then `OnDemand`: a click on any window takes the keyboard back at once, and the name typed so far is kept. Seen in the test session. |
+| `Exclusive` keyboard focus during a drag | Taking it in the middle of a drag made Hyprland end the pointer grab at once. `OnDemand` keeps the drag and still delivers Escape. |
 
 ## Limits (v0.1)
 
 - One monitor carries the icons; the others show the wallpaper only.
-- Icons are dragged to a cell (see above): no free pixel positions, no sort or view options (name, type, date), no icon size choice, no icon
-  hint of where a drop will land, and Escape does not cancel a drag. The position of an icon taken off the desktop and put back is forgotten.
-- The icons sit on the leftmost monitor's grid only: the memory is one grid, not one per monitor or resolution (a smaller screen re-fits,
-  a bigger one restores; two different sizes in turn are not remembered separately).
+- Icons are dragged to a cell (see above): no free pixel positions, no sort or view options (name, type, date), no icon size choice.
+  The position of an icon taken off the desktop and put back is forgotten.
+- The icons sit on the leftmost monitor's grid only; the layout is remembered per screen *size* (width x height), not per monitor: two
+  monitors of the same size, in turn, share one layout. A size never seen starts from the automatic layout, not from a scaled copy of another.
 - No drag and drop of files onto the desktop, no copy and paste, no Empty Trash and no Restore (Trash opens the folder of trashed files in
   the file manager as a plain folder: `trash:///` has no handler here), no thumbnails; file icons come from the extension, not the content.
 - The keyboard works only in the rename field: no F2, Delete, Enter or arrows on icons, and Escape does not close a menu (a click outside does).
@@ -160,6 +194,6 @@ A **shell plugin** (`plugin-desktop/`, id `io.github.bmaltais.omadows-desktop`, 
   the check at the double click, and opens as a file.
 - A desktop folder deleted and made again while the shell runs is watched again only after Refresh.
 - Known rough edges from review, left as they are: menus near a screen edge, and a menu that stays open after a click on another monitor.
-- Dropping a file on a folder icon, and dragging a file out to another application, are not done.
-- Verified only in the nested test session (software rendering, scratch home); not on the real desktop, a real GPU, several monitors,
+- Dragging a file out to another application is not done; a drop onto a folder works only with Auto arrange off (dragging is off with it on).
+- Verified only in the nested test session (software rendering, scratch home; the drag, Escape, the hint, the moves, the Trash and two sizes by `hyprctl` on the session's own monitor); not on the real desktop, a real GPU, several monitors,
   StartBar's taskbar or a real Super+D.

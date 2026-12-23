@@ -22,6 +22,7 @@ Item {
   readonly property int dragThreshold: 5   // pixels: a press that moves less is still a click
   property bool renameFailed: false   // the last name was refused: a red border and a hint under the editor
   property string failedHint: ""
+  property string hint: ""            // a refused move: in place of the name, in red, until the service clears it
   property int resets: 0              // counts up when a refused rename starts the editor over
   onResetsChanged: beginEdit()
   property int iconSize: 48
@@ -47,7 +48,7 @@ Item {
 
   signal pressed(var mouse)
   signal released(bool dragged)       // the button came up; `dragged`: after a drag, which is not a click
-  signal dragStarted()
+  signal dragStarted(real px, real py)   // where in the icon the pointer went down
   signal dragMoved(real dx, real dy)  // pixels from where the button went down
   signal dragEnded(real dx, real dy)
   signal dragCancelled()
@@ -89,11 +90,11 @@ Item {
     width: parent.width - Style.space(8)
     horizontalAlignment: Text.AlignHCenter
     textFormat: Text.PlainText
-    text: icon.title
+    text: icon.hint !== "" ? icon.hint : icon.title
     wrapMode: Text.Wrap
     maximumLineCount: 2
     elide: Text.ElideRight
-    color: "#ffffff"
+    color: icon.hint !== "" ? "#ff6b6b" : "#ffffff"
     style: Text.Raised
     styleColor: "#d0000000"
     font.family: Style.font.family
@@ -190,7 +191,7 @@ Item {
       if (!dragging) {
         if (dx * dx + dy * dy < icon.dragThreshold * icon.dragThreshold) return
         dragging = true
-        icon.dragStarted()
+        icon.dragStarted(downX, downY)
       }
       lastDx = dx; lastDy = dy
       icon.dragMoved(dx, dy)

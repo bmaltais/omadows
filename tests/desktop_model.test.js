@@ -221,25 +221,100 @@ test("pruneStored: what is gone from the desktop is forgotten", () => {
   assert.deepEqual(m.pruneStored({ a: [0, 0] }, []), {});
 });
 
-test("the state file: round trip, sorted, and every kind of bad file is ignored", () => {
-  const text = m.serializeState(true, { "name:b": [1, 2], files: [0, 0] });
-  assert.deepEqual(JSON.parse(text), { version: 1, autoArrange: true, cells: { files: [0, 0], "name:b": [1, 2] } });
+test("screen sizes: one memory per width x height, a new size starts from nothing", () => {
+  assert.equal(m.sizeKey(1920, 1080), "1920x1080");
+  assert.equal(m.sizeKey(1920.4, 1079.6), "1920x1080", "rounded");
+  for (const [w, h] of [[0, 0], [-1, 5], [NaN, 5], [undefined, undefined], [1e6, 5], ["a", 1]]) assert.equal(m.sizeKey(w, h), "", `${w}x${h}`);
+  const layouts = { "1920x1080": { files: [1, 1] } };
+  assert.deepEqual(m.layoutOf(layouts, "1920x1080"), { files: [1, 1] });
+  assert.deepEqual(m.layoutOf(layouts, "2560x1440"), {}, "a size never seen: the automatic layout");
+  assert.deepEqual(m.layoutOf(layouts, "__proto__"), {});
+  assert.deepEqual(m.layoutOf(undefined, "1x1"), {});
+  const next = m.withLayout(layouts, "2560x1440", { files: [0, 0] });
+  assert.deepEqual(next, { "1920x1080": { files: [1, 1] }, "2560x1440": { files: [0, 0] } });
+  assert.deepEqual(layouts, { "1920x1080": { files: [1, 1] } }, "the old one is not changed");
+  assert.equal(m.withLayout(layouts, "", { a: [0, 0] }), layouts, "no size: nothing to remember it under");
+  assert.equal(m.withLayout(layouts, "__proto__", { a: [0, 0] }), layouts);
+  // switching back restores the earlier layout
+  assert.deepEqual(m.layoutOf(m.withLayout(next, "1920x1080", { files: [1, 1] }), "1920x1080"), { files: [1, 1] });
+});
+
+test("what is gone, moved away or renamed is dealt with in every screen size", () => {
+  const layouts = { "1920x1080": { files: [0, 0], "name:a": [1, 1], "name:gone": [2, 2] }, "1280x800": { "name:a": [0, 3], "name:gone": [0, 0] }, "800x600": { "name:gone": [1, 1] } };
+  assert.deepEqual(m.pruneLayouts(layouts, ["files", "name:a"]), { "1920x1080": { files: [0, 0], "name:a": [1, 1] }, "1280x800": { "name:a": [0, 3] } }, "a size left empty is dropped");
+  assert.deepEqual(m.forgetKeys(layouts, ["name:a", "files"]), { "1920x1080": { "name:gone": [2, 2] }, "1280x800": { "name:gone": [0, 0] }, "800x600": { "name:gone": [1, 1] } });
+  const renamed = m.renameLayouts(layouts, "1920x1080", "name:a", "name:b", null);
+  assert.deepEqual([renamed["1920x1080"]["name:b"], renamed["1280x800"]["name:b"]], [[1, 1], [0, 3]], "it keeps its place on every screen");
+  assert.equal(renamed["1920x1080"]["name:a"], undefined);
+  const fresh = m.renameLayouts({ "1280x800": {} }, "1920x1080", "name:a", "name:b", at(3, 3));
+  assert.deepEqual(fresh["1920x1080"], { "name:b": [3, 3] }, "a place only drawn so far is remembered for the size it was drawn on");
+  assert.deepEqual(fresh["1280x800"], {}, "and only there");
+  assert.equal(m.renameLayouts({}, "1920x1080", "name:a", "name:b", null), null, "nothing to carry");
+  assert.equal(m.renameLayouts({ "1x1": { "name:z": [0, 0] } }, "1920x1080", "name:a", "name:b", null), null);
+});
+
+test("the state file (version 2): round trip, sizes and keys sorted, and every kind of bad file is ignored", () => {
+  const layouts = { "2560x1440": {}, "1920x1080": { "name:b": [1, 2], files: [0, 0] } };
+  const text = m.serializeState(true, layouts);
+  assert.deepEqual(JSON.parse(text), { version: 2, autoArrange: true, layouts: { "1920x1080": { files: [0, 0], "name:b": [1, 2] }, "2560x1440": {} } });
   assert.ok(text.endsWith("\n"));
   assert.ok(text.indexOf('"files"') < text.indexOf('"name:b"'), "keys sorted");
-  assert.deepEqual(m.parseState(text), { autoArrange: true, cells: { files: [0, 0], "name:b": [1, 2] } });
-  const none = { autoArrange: false, cells: {} };
-  for (const bad of ["", "not json", "null", "[]", "42", '"x"', "{", '{"cells": 5}', '{"cells": []}', undefined, null, "\u0000"]) assert.deepEqual(m.parseState(bad), none, String(bad));
-  assert.deepEqual(m.parseState('{"autoArrange": "yes", "cells": {}}'), none, "only true switches it on");
-  // a bad entry is dropped, the good ones kept; keys that no icon could have are dropped
-  const mixed = m.parseState(JSON.stringify({ cells: {
-    files: [1, 2], trash: [-1, 0], "name:a": [1.5, 0], "name:b": [1], "name:c": ["1", 2], "name:d": [1e9, 0], "name:e": [0, 0, 0], "name:ok": [4, 5],
-    "": [0, 0], "name:": [0, 0], "__proto__": [0, 0], other: [0, 0] } }));
-  assert.deepEqual(mixed.cells, { files: [1, 2], "name:ok": [4, 5] });
-  assert.equal(Object.getPrototypeOf(mixed.cells), Object.prototype);
-  // a file with a huge number of entries is not ours
+  assert.ok(text.indexOf("1920x1080") < text.indexOf("2560x1440"), "sizes sorted");
+  assert.deepEqual(m.parseState(text), { autoArrange: true, layouts: { "1920x1080": { files: [0, 0], "name:b": [1, 2] }, "2560x1440": {} }, legacy: null });
+  assert.equal(m.serializeState(false, {}), '{\n "version": 2,\n "autoArrange": false,\n "layouts": {}\n}\n');
+  assert.deepEqual(JSON.parse(m.serializeState(false, { "bad size": { a: [0, 0] } })).layouts, {}, "a size that is not one is never written");
+  const none = { autoArrange: false, layouts: {}, legacy: null };
+  for (const bad of ["", "not json", "null", "[]", "42", '"x"', "{", '{"layouts": 5}', '{"layouts": []}', '{"cells": 5}', '{"cells": []}', undefined, null, "\u0000"]) assert.deepEqual(m.parseState(bad), none, String(bad));
+  assert.deepEqual(m.parseState('{"autoArrange": "yes", "layouts": {}}'), none, "only true switches it on");
+  // a bad size or entry is dropped, the good ones kept; keys that no icon could have are dropped
+  const mixed = m.parseState(JSON.stringify({ layouts: {
+    "1920x1080": { files: [1, 2], trash: [-1, 0], "name:a": [1.5, 0], "name:b": [1], "name:c": ["1", 2], "name:d": [1e9, 0], "name:e": [0, 0, 0], "name:ok": [4, 5],
+      "": [0, 0], "name:": [0, 0], "__proto__": [0, 0], other: [0, 0] },
+    "bad": { files: [0, 0] }, "0x5": { files: [0, 0] }, "1280x800": [], "800x600": 5, "1024x768": { files: [3, 3] } } }));
+  assert.deepEqual(mixed.layouts, { "1920x1080": { files: [1, 2], "name:ok": [4, 5] }, "1280x800": {}, "800x600": {}, "1024x768": { files: [3, 3] } });
+  assert.equal(Object.getPrototypeOf(mixed.layouts["1920x1080"]), Object.prototype);
+  // a file with a huge number of entries in one size is not ours; so is one with too many sizes (the rest are ignored)
   const huge = {};
   for (let i = 0; i < 6000; i++) huge["name:" + i] = [0, 0];
-  assert.deepEqual(m.parseState(JSON.stringify({ cells: huge })), none);
+  assert.deepEqual(m.parseState(JSON.stringify({ layouts: { "1920x1080": huge, "1280x800": { files: [0, 0] } } })).layouts, { "1920x1080": {}, "1280x800": { files: [0, 0] } });
+  const many = {};
+  for (let i = 1; i <= 100; i++) many[`${i}x${i}`] = { files: [0, 0] };
+  assert.equal(Object.keys(m.parseState(JSON.stringify({ layouts: many })).layouts).length, 64);
+});
+
+test("the state file: version 1 (one memory for any screen) is read as legacy, to be filed under the size in use", () => {
+  const v1 = '{ "version": 1, "autoArrange": true, "cells": { "files": [4, 1], "name:holiday.png": [0, 5], "name:bad": [-1, 0] } }';
+  assert.deepEqual(m.parseState(v1), { autoArrange: true, layouts: {}, legacy: { files: [4, 1], "name:holiday.png": [0, 5] } });
+  assert.equal(m.parseState('{"version":1,"autoArrange":false,"cells":{}}').legacy, null, "an empty old memory is nothing to migrate");
+  // a version 2 file wins over a stray `cells`
+  assert.deepEqual(m.parseState('{"version":2,"layouts":{"1x1":{"files":[1,1]}},"cells":{"files":[9,9]}}').layouts, { "1x1": { files: [1, 1] } });
+  assert.equal(m.parseState('{"version":2,"layouts":{"1x1":{"files":[1,1]}},"cells":{"files":[9,9]}}').legacy, null);
+  const huge = {};
+  for (let i = 0; i < 6000; i++) huge["name:" + i] = [0, 0];
+  assert.deepEqual(m.parseState(JSON.stringify({ cells: huge })), { autoArrange: false, layouts: {}, legacy: null });
+  // the migration the service does: the old memory is the entry of the size in use, and the next write is version 2
+  const state = m.parseState(v1);
+  const migrated = m.withLayout(state.layouts, m.sizeKey(1920, 1080), state.legacy);
+  assert.deepEqual(JSON.parse(m.serializeState(state.autoArrange, migrated)), { version: 2, autoArrange: true, layouts: { "1920x1080": { files: [4, 1], "name:holiday.png": [0, 5] } } });
+});
+
+test("two screen sizes keep their own layout, and switching back restores the first", () => {
+  const keys = ["files", "trash", "name:a"];
+  const small = m.gridFor({ width: 400, height: 300 }, cell, 10), big = m.gridFor({ width: 900, height: 600 }, cell, 10);
+  let layouts = {};
+  const at1 = m.sizeKey(400, 300), at2 = m.sizeKey(900, 600);
+  // on the small screen (4 x 2 cells) a, which sits at (1, 0), is dropped two cells to the right
+  let placed = m.arrange(keys, m.layoutOf(layouts, at1), false, small);
+  layouts = m.withLayout(layouts, at1, m.drop(m.layoutOf(layouts, at1), keys, placed, ["name:a"], at(2, 0), small));
+  // the big screen has nothing remembered: the automatic order, whatever the small one holds
+  assert.deepEqual(m.arrange(keys, m.layoutOf(layouts, at2), false, big), m.arrange(keys, {}, true, big));
+  // a is moved there
+  placed = m.arrange(keys, m.layoutOf(layouts, at2), false, big);
+  layouts = m.withLayout(layouts, at2, m.drop(m.layoutOf(layouts, at2), keys, placed, ["name:a"], at(5, 4), big));
+  assert.deepEqual(m.layoutOf(layouts, at2)["name:a"], [5, 4], "(9 x 5 cells: held inside the grid)");
+  // back to the small one: its own places, as left
+  assert.deepEqual(m.layoutOf(layouts, at1)["name:a"], [3, 0]);
+  assert.deepEqual(m.arrange(keys, m.layoutOf(layouts, at1), false, small)[2], at(3, 0));
 });
 
 test("the icons go on the leftmost monitor, then the topmost, whatever has the focus", () => {
@@ -443,4 +518,106 @@ test("Omarchy's video wallpaper layer: only its own namespace opening re-stacks 
   assert.equal(m.coversIcons("openlayer", "omadows-desktop"), false, "our own layer opening must not loop");
   assert.equal(m.coversIcons("openlayer", "omarchy-background-x"), false);
   assert.equal(m.coversIcons("openlayer", undefined), false);
+});
+
+// ---- dropping onto an icon
+
+const D = "/home/a/Desktop";
+const real = (name, isDir = false) => m.entryFor({ name, path: `${D}/${name}`, isDir });
+const [filesEntry, trashEntry] = m.builtins("/home/a", "/home/a/.local/share/Trash/files", false);
+
+test("cellAt: the cell under a point of the icon area", () => {
+  assert.deepEqual(m.cellAt({ x: 10, y: 10 }, cell, 10), at(0, 0));
+  assert.deepEqual(m.cellAt({ x: 99.9, y: 109.9 }, cell, 10), at(0, 0));
+  assert.deepEqual(m.cellAt({ x: 100, y: 110 }, cell, 10), at(1, 1));
+  assert.deepEqual(m.cellAt({ x: 5, y: 5 }, cell, 10), at(-1, -1), "the margin is outside any cell");
+  assert.equal(m.indexAtCell([at(0, 0), at(1, 0)], 1, 0), 1);
+  assert.equal(m.indexAtCell([at(0, 0)], 3, 3), -1);
+});
+
+test("canMoveInto: real files into a real folder, never into themselves or a built-in", () => {
+  const photos = real("Photos", true), a = real("a.txt"), dash = real("-rf");
+  assert.equal(m.canMoveInto(a, photos), true);
+  assert.equal(m.canMoveInto(dash, photos), true, "a leading dash is a name, not an option");
+  assert.equal(m.canMoveInto(photos, photos), false, "a folder into itself");
+  // into one of its own descendants (a folder of the desktop, or a path that reaches into it)
+  assert.equal(m.canMoveInto(photos, m.entryFor({ name: "Sub", path: `${D}/Photos/Sub`, isDir: true })), false);
+  assert.equal(m.canMoveInto(photos, m.entryFor({ name: "Photos2", path: `${D}/Photos2`, isDir: true })), true, "a longer name is not a descendant");
+  assert.equal(m.canMoveInto(a, real("b.txt")), false, "a file takes nothing in");
+  assert.equal(m.canMoveInto(a, m.entryFor({ name: "x.desktop", path: `${D}/x.desktop`, isDir: false, executable: true })), false, "nor a launcher");
+  assert.equal(m.canMoveInto(filesEntry, photos), false, "Files is not a file");
+  assert.equal(m.canMoveInto(trashEntry, photos), false);
+  assert.equal(m.canMoveInto(a, filesEntry), false);
+  assert.equal(m.canMoveInto(a, trashEntry), false);
+  assert.equal(m.canMoveInto(m.entryFor({ name: "Photos", path: `${D}/Photos/Photos`, isDir: false }), photos), false, "already in it");
+  assert.equal(m.canMoveInto(m.entryFor({ name: "a", path: "relative/a", isDir: false }), photos), false);
+  assert.equal(m.canMoveInto(m.entryFor({ name: "a\nb", path: `${D}/a\nb`, isDir: false }), photos), false);
+  assert.equal(m.canMoveInto(null, photos), false);
+});
+
+test("argv: a move is mv with no clobber, the folder as -t, -- before the operand, absolute paths", () => {
+  const photos = real("Photos", true), dash = real("-rf"), spaced = real("my file.txt");
+  assert.deepEqual(m.argvFor("move", ctx({ entries: [dash], target: photos })), ["mv", "--update=none-fail", "-t", `${D}/Photos`, "--", `${D}/-rf`]);
+  assert.deepEqual(m.argvFor("move", ctx({ entries: [spaced], target: photos })), ["mv", "--update=none-fail", "-t", `${D}/Photos`, "--", `${D}/my file.txt`], "one element each, no shell");
+  // the free-name check: exit 0 only when nothing of that name (not even a dangling link) is in the folder
+  assert.deepEqual(m.argvFor("move-free", ctx({ entries: [dash], target: photos })), ["test", "!", "-e", `${D}/Photos/-rf`, "-a", "!", "-L", `${D}/Photos/-rf`]);
+  // a link is an entry like another: moved as it is (mv does not follow it), never dereferenced by the argv
+  const link = m.entryFor({ name: "lnk", path: `${D}/lnk`, isDir: false });
+  assert.deepEqual(m.argvFor("move", ctx({ entries: [link], target: photos })).slice(0, 2), ["mv", "--update=none-fail"]);
+  for (const action of ["move", "move-free"]) {
+    assert.equal(m.argvFor(action, ctx({ entries: [photos], target: photos })), null, action + ": into itself");
+    assert.equal(m.argvFor(action, ctx({ entries: [filesEntry], target: photos })), null, action + ": Files");
+    assert.equal(m.argvFor(action, ctx({ entries: [trashEntry], target: photos })), null, action + ": Trash");
+    assert.equal(m.argvFor(action, ctx({ entries: [dash], target: filesEntry })), null, action + ": into Files");
+    assert.equal(m.argvFor(action, ctx({ entries: [dash], target: real("t.txt") })), null, action + ": into a file");
+    assert.equal(m.argvFor(action, ctx({ entries: [dash, spaced], target: photos })), null, action + ": one at a time");
+    assert.equal(m.argvFor(action, ctx({ entries: [dash] })), null, action + ": no target");
+  }
+});
+
+test("dropAction: only a folder of the desktop and the Trash take a drop; anything else repositions", () => {
+  const photos = real("Photos", true), a = real("a.txt"), b = real("b.txt"), app = m.entryFor({ name: "x.desktop", path: `${D}/x.desktop`, isDir: false, executable: true });
+  const entries = [filesEntry, trashEntry, photos, a, b, app];
+  const cells = entries.map((_, i) => at(0, i));
+  const onto = (i, moved) => m.dropAction(entries, cells, moved, cells[i] || at(5, 5));
+  assert.deepEqual(onto(2, [a]), { kind: "into", target: photos, items: [a] });
+  assert.deepEqual(onto(2, [a, b]), { kind: "into", target: photos, items: [a, b] }, "the whole selection");
+  assert.deepEqual(onto(1, [a, b]), { kind: "trash", items: [a, b] });
+  assert.deepEqual(onto(0, [a]), { kind: "place" }, "Files is a place to drop, not a destination");
+  assert.deepEqual(onto(4, [a]), { kind: "place" }, "a file");
+  assert.deepEqual(onto(5, [a]), { kind: "place" }, "a launcher");
+  assert.deepEqual(onto(9, [a]), { kind: "place" }, "an empty cell");
+  assert.deepEqual(onto(3, [a]), { kind: "place" }, "one of the dragged icons: where it came from");
+  assert.deepEqual(m.dropAction(entries, cells, [a], at(-1, -1)), { kind: "place" }, "off the grid");
+  // the folder itself dragged onto its own cell, or in a selection with a file: it is not a target for itself, and never moves into itself
+  assert.deepEqual(onto(2, [photos]), { kind: "place" });
+  assert.deepEqual(onto(2, [photos, a]), { kind: "place" }, "the target is one of the dragged: a reposition");
+  // Files and Trash never move: dragged onto a folder they stay, the files in the group move
+  assert.deepEqual(onto(2, [filesEntry, a]), { kind: "into", target: photos, items: [a] });
+  assert.deepEqual(onto(2, [filesEntry, trashEntry]), { kind: "none" });
+  assert.deepEqual(onto(1, [filesEntry, a]), { kind: "trash", items: [a] }, "Files is never trashed");
+  assert.deepEqual(onto(1, [filesEntry]), { kind: "none" });
+  // a folder dropped onto a folder that lies inside it is refused (cannot happen with desktop icons, but the rule is the model's)
+  const inner = m.entryFor({ name: "Sub", path: `${D}/Photos/Sub`, isDir: true });
+  assert.deepEqual(m.dropAction([photos, inner], [at(0, 0), at(1, 0)], [photos], at(1, 0)), { kind: "none" });
+});
+
+test("planDrop: where each icon lands, or what the drop hits instead", () => {
+  const photos = real("Photos", true), a = real("a.txt"), b = real("b.txt");
+  const entries = [filesEntry, photos, a, b], keys = entries.map(m.entryKey);
+  const placed = [at(0, 0), at(1, 0), at(0, 1), at(2, 2)];
+  const plan = m.planDrop(entries, keys, placed, [a], at(3, 0), at(3, -1), grid);
+  assert.deepEqual(plan.action, { kind: "place" });
+  assert.deepEqual(plan.landing, { "name:a.txt": at(3, 0) }, "the cell it lands in, the nearest free one");
+  // dropped on a taken cell: the hint shows the free cell it will really take
+  const taken = m.planDrop(entries, keys, placed, [a], at(2, 2), at(2, 1), grid);
+  assert.deepEqual(taken.landing["name:a.txt"], at(2, 1), "(2,2) is b's: the nearest free one, the higher row first");
+  const into = m.planDrop(entries, keys, placed, [a, b], at(1, 0), at(1, -1), grid);
+  assert.equal(into.action.kind, "into");
+  assert.deepEqual(into.landing, {}, "nothing is outlined: the folder is");
+  assert.equal(into.action.target.path, `${D}/Photos`);
+  // the plan's landing is what drop remembers
+  const next = m.drop({}, keys, placed, ["name:a.txt"], at(3, -1), grid);
+  assert.deepEqual(next["name:a.txt"], [plan.landing["name:a.txt"].col, plan.landing["name:a.txt"].row]);
+  assert.deepEqual(m.landing(keys, placed, ["name:a.txt"], at(0, 0), grid), { "name:a.txt": at(0, 1) });
 });
