@@ -5,6 +5,7 @@
 # Sounds are looked up as $XDG_CONFIG_HOME/omadows/sounds/EVENT.{ogg,oga,wav,flac,mp3} first (yours), then the ones omadows
 # installed next to this script (CC0, see CREDITS.md). No file for an event, no sound. They are not Windows sounds.
 # Silent for: Do Not Disturb, Omarchy's own confirmations (volume, brightness, ...), transient and replaced notifications.
+# Normal ones are one sound per second; a critical one always plays. A player is killed after 5 s; at most 4 run at once.
 # Not mirrored: Omarchy also silences a card under a fullscreen window; this plays its sound anyway.
 set -u
 
@@ -25,39 +26,75 @@ find_sound() { # find_sound EVENT: the path of the sound, or nothing
   return 1
 }
 
-play() { # play EVENT: starts the sound and returns at once
-  local file
+# Knobs, for the tests (the defaults are what runs). Each is a number, else the default is used.
+#   OMADOWS_SOUNDS_WINDOW_MS      normal notifications closer together than this are one sound (default 1000)
+#   OMADOWS_SOUNDS_DND_TTL_MS     how long "Do Not Disturb is on" is trusted before asking the shell again (default 3000)
+#   OMADOWS_SOUNDS_PLAYER_TIMEOUT seconds a player may run before it is killed, decimals allowed (default 5)
+#   OMADOWS_SOUNDS_MAX_PLAYERS    players running at once; more are skipped (default 4)
+whole() { [[ ${1:-} =~ ^[0-9]+$ ]] && echo "$((10#$1))" || echo "$2"; } # whole VALUE DEFAULT
+num() { [[ ${1:-} =~ ^[0-9]+(\.[0-9]+)?$ ]] && echo "$1" || echo "$2"; } # num VALUE DEFAULT: also with decimals
+player_timeout=$(num "${OMADOWS_SOUNDS_PLAYER_TIMEOUT:-}" 5)
+max_players=$(whole "${OMADOWS_SOUNDS_MAX_PLAYERS:-}" 4)
+players=() # pids of the players started by play
+
+reap() { # reap: drop the players that ended from `players`
+  local pid alive=()
+  for pid in "${players[@]}"; do kill -0 "$pid" 2>/dev/null && alive+=("$pid"); done
+  players=("${alive[@]}")
+}
+
+play() { # play EVENT: starts the sound and returns at once; a player that hangs is killed after player_timeout seconds
+  local file cmd
   file=$(find_sound "$1") || file=$(find_sound notification) || return 0
   if command -v pw-play >/dev/null; then
-    pw-play "$file" >/dev/null 2>&1 &
+    cmd=(pw-play "$file")
   elif command -v paplay >/dev/null; then
-    paplay "$file" >/dev/null 2>&1 &
+    cmd=(paplay "$file")
   elif command -v mpv >/dev/null; then
-    mpv --no-video --really-quiet "$file" >/dev/null 2>&1 &
+    cmd=(mpv --no-video --really-quiet "$file")
   elif command -v ffplay >/dev/null; then
-    ffplay -nodisp -autoexit -loglevel quiet "$file" >/dev/null 2>&1 &
+    cmd=(ffplay -nodisp -autoexit -loglevel quiet "$file")
+  else
+    return 0
   fi
+  timeout --kill-after=1 "$player_timeout" "${cmd[@]}" >/dev/null 2>&1 &
+  players+=("$!")
   return 0
 }
 
 run() {
-  local line app replaces urgency transient last=0 now
+  local line app replaces urgency transient now class
+  local last_normal=0 dnd_until=0
+  local window=$(($(whole "${OMADOWS_SOUNDS_WINDOW_MS:-}" 1000) * 1000))
+  local dnd_ttl=$(($(whole "${OMADOWS_SOUNDS_DND_TTL_MS:-}" 3000) * 1000))
   # The match is the Notify call itself: app_name, replaces_id, icon, summary, body, actions, hints, timeout.
   while read -r line; do
+    now=${EPOCHREALTIME/[.,]/}
+    # Do Not Disturb was on a moment ago: nothing is parsed and nothing is started (no jq, no omarchy-shell).
+    ((now < dnd_until)) && continue
     IFS=$'\t' read -r app replaces urgency transient < <(
       jq -r '.payload.data as $d | [($d[0] | if . == "" then "-" else . end), $d[1], ($d[6].urgency.data // 1), ($d[6].transient.data // false)] | @tsv' <<<"$line" 2>/dev/null
     ) || continue
     [[ -n ${app:-} ]] || continue
     [[ $app == omarchy-action || $replaces != 0 || $transient == true ]] && continue
-    # Two sounds within a second (a burst of cards) are one.
-    now=${EPOCHREALTIME/[.,]/}
-    ((now - last < 1000000)) && continue
-    [[ $(omarchy-shell notifications isDnd 2>/dev/null || true) == *on* ]] && continue
-    last=$now
-    if [[ $urgency == 2 ]]; then play critical; else play notification; fi
+    # A critical notification always plays. Normal ones within the window of the last normal one (a burst of cards) are one sound.
+    if [[ $urgency == 2 ]]; then
+      class=critical
+    else
+      class=notification
+      ((now - last_normal < window)) && continue
+      last_normal=$now
+    fi
+    if [[ $(omarchy-shell notifications isDnd 2>/dev/null || true) == *on* ]]; then
+      dnd_until=$((now + dnd_ttl))
+      continue
+    fi
+    reap
+    ((${#players[@]} < max_players)) && play "$class"
   done < <(busctl --user monitor --json=short \
     --match "type='method_call',interface='org.freedesktop.Notifications',member='Notify'" 2>/dev/null)
-  # busctl ended (the bus went away): the service starts it again.
+  # busctl ended (the bus went away): let the sounds finish, then the service starts again.
+  wait
   return 1
 }
 

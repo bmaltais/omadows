@@ -200,20 +200,32 @@ switcher_off() {
 # and runs it as the user service omadows-sounds, which watches the session bus for notifications. Both are ours when they hold our
 # marker (the unit's first line, a marker file in the folder). Your own files in ~/.config/omadows/sounds are never touched.
 sounds_check() {
+  [[ $sounds_dest != *[\"\\]* ]] || { echo "install: $sounds_dest has a \" or a \\ in it, which a systemd unit cannot run; use another XDG_DATA_HOME." >&2; exit 1; }
   [[ ! -e $sounds_dest || -f $sounds_dest/$marker ]] || refuse "$sounds_dest" folder
   [[ ! -e $sounds_unit ]] || grep -qx '# omadows-sounds' "$sounds_unit" || refuse "$sounds_unit" "user service"
 }
 sounds_status() { [[ -f $sounds_unit ]] && grep -qx '# omadows-sounds' "$sounds_unit" && echo ours; }
+# A path as a systemd unit file wants it for the program of ExecStart: in double quotes, % doubled (a specifier). A $ stays as it
+# is: the program is not scanned for variables (checked with systemd 262: "$$" there is a literal "$$"). A " or \ in the path
+# cannot be run at all ("Executable path contains special characters"), so sounds_check refuses those.
+unit_quote() { printf '"%s"' "${1//%/%%}"; }
+# The unit's sandbox: the files are read-only (your home, so your own sounds and Omarchy's folder still read), /tmp is private, and
+# only unix sockets work (the session bus, the shell's socket and PipeWire's, all under %t = $XDG_RUNTIME_DIR, kept writable for
+# the sound server's and the shell client's own files). Left out: MemoryDenyWriteExecute (mpv and ffplay may need
+# writable-executable memory), and the syscall filters (not worth a player that fails in a way nobody sees).
+sounds_stage=
 sounds_on() {
-  local stage
   sounds_check
   mkdir -p "$(dirname "$sounds_dest")" "$(dirname "$sounds_unit")"
-  stage=$(mktemp -d "$(dirname "$sounds_dest")/.sounds.XXXXXX")
-  chmod 755 "$stage"
-  cp "$here"/sounds/omadows-sounds "$here"/sounds/*.ogg "$stage/"
-  echo "Installed by omadows extras on sounds. Turning it off or uninstall.sh removes this folder." >"$stage/$marker"
+  sounds_stage=$(mktemp -d "$(dirname "$sounds_dest")/.sounds.XXXXXX")
+  # set -e ends the script when a copy fails: the staging folder goes with it.
+  trap '[[ -z $sounds_stage ]] || rm -rf "$sounds_stage"' EXIT
+  chmod 755 "$sounds_stage"
+  cp "$here"/sounds/omadows-sounds "$here"/sounds/*.ogg "$sounds_stage/"
+  echo "Installed by omadows extras on sounds. Turning it off or uninstall.sh removes this folder." >"$sounds_stage/$marker"
   rm -rf "${sounds_dest:?}"
-  mv "$stage" "$sounds_dest"
+  mv "$sounds_stage" "$sounds_dest"
+  sounds_stage=
   cat >"$sounds_unit" <<UNIT
 # omadows-sounds
 # Installed by omadows extras on sounds; extras off sounds or uninstall.sh removes it.
@@ -223,9 +235,20 @@ After=graphical-session.target
 PartOf=graphical-session.target
 
 [Service]
-ExecStart=$sounds_dest/omadows-sounds run
+ExecStart=$(unit_quote "$sounds_dest/omadows-sounds") run
 Restart=on-failure
 RestartSec=2
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=read-only
+ReadWritePaths=%t
+PrivateTmp=yes
+RestrictAddressFamilies=AF_UNIX
+LockPersonality=yes
+RestrictNamespaces=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
 
 [Install]
 WantedBy=graphical-session.target

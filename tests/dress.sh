@@ -93,8 +93,10 @@ find "$d" -type l -printf '%l\n' | grep -qv "^$themes/dusk/" && fail "dusk: a li
 grep -rqE 'SOURCE-(LUA|SHELL|GHOSTTY|GTK)' "$d" && fail "dusk: something of the source's own files was carried"
 [[ ! -e $d/neovim.lua && ! -e $d/shell.toml && ! -e $d/gtk.css ]] || fail "dusk: an app file was carried"
 extra=$(cd "$d" && find . -maxdepth 1 -type f | LC_ALL=C sort | tr '\n' ' ')
-[[ $extra == "./.dressed ./.omadows ./colors.toml ./foot.ini ./ghostty.conf ./hyprland.lua ./omadows.lua ./omadows_keys.lua ./omadows_switcher.lua " ]] || fail "dusk: unexpected files: $extra"
+[[ $extra == "./.dressed ./.omadows ./colors.toml ./foot.ini ./ghostty.conf ./hyprland.lua ./omadows.lua ./omadows_keys.lua ./omadows_switcher.lua ./shell.notifications.toml " ]] || fail "dusk: unexpected files: $extra"
 for m in omadows.lua omadows_keys.lua omadows_switcher.lua; do cmp -s "$root/lua/$m" "$d/$m" || fail "dusk: $m is not the shared module"; done
+# the toast card: the look's own file of the same mode, as it is (dusk is dark), never the source's
+cmp -s "$root/themes/omadows/shell.notifications.toml" "$d/shell.notifications.toml" || fail "dusk: shell.notifications.toml is not the look's dark card"
 # colors.toml: every key Omarchy needs, valid, re-emitted (not a copy)
 python3 -I - "$d/colors.toml" "$themes/dusk/colors.toml" <<'PY' || fail "dusk: colors.toml keys"
 import re, sys, tomllib
@@ -154,6 +156,7 @@ mk dusk "#1e222a" "#abb2bf" "#61afef"
 run dusk --light >"$scratch/out" 2>&1 || fail "dusk --light failed"
 { grep -q 'mode = "light"' "$themes/windows-dusk/colors.toml" && grep -q 'mode forced to light' "$scratch/out"; } || fail "--light: not light, or the rule is not reported"
 [[ $(value windows-dusk background) == "#f3f3f3" ]] || fail "--light: not the light surface"
+cmp -s "$root/themes/omadows-light/shell.notifications.toml" "$themes/windows-dusk/shell.notifications.toml" || fail "--light: shell.notifications.toml is not the look's light card"
 mk day "#fdf6e3" "#586e75" "#268bd2"
 { run day >/dev/null 2>&1 && grep -q 'mode = "light"' "$themes/windows-day/colors.toml"; } || fail "a light theme was not dressed light"
 { run day --dark >/dev/null 2>&1 && grep -q 'mode = "dark"' "$themes/windows-day/colors.toml"; } || fail "--dark did not make it dark"
@@ -248,7 +251,7 @@ cat >"$scratch/list.want" <<'EOF'
 windows-Tokyo Night+1  from Tokyo Night+1  dark  DATE
 windows-dusk  from dusk  light  DATE  [source updated: run ./dress dusk again; 1 wallpaper link(s) broken; your accent #e5c07b]
 windows-gone  from gone  dark  DATE  [source theme is gone]
-windows-plain  from plain  dark  DATE  [omadows*.lua out of date: run ./dress --refresh-modules (install.sh does)]
+windows-plain  from plain  dark  DATE  [omadows*.lua or shell.notifications.toml out of date: run ./dress --refresh-modules (install.sh does)]
 EOF
 sed -i "s/DATE/$(date -u -d @1800000000 +%F)/" "$scratch/list.want"
 cmp -s "$scratch/list.txt" "$scratch/list.want" || fail "list: the text changed: $(diff "$scratch/list.want" "$scratch/list.txt")"
@@ -353,12 +356,22 @@ run dusk >/dev/null 2>&1
 run --list | grep -q 'out of date' && fail "list: fresh modules flagged"
 echo '-- old' >>"$themes/windows-dusk/omadows_keys.lua"
 rm "$themes/windows-dusk/omadows_switcher.lua"
-run --list | grep -q 'omadows\*.lua out of date' || fail "list: stale modules not flagged"
+run --list | grep -q 'out of date' || fail "list: stale modules not flagged"
 run --refresh-modules >"$scratch/out" 2>&1 || fail "--refresh-modules failed"
 for m in omadows.lua omadows_keys.lua omadows_switcher.lua; do cmp -s "$root/lua/$m" "$themes/windows-dusk/$m" || fail "--refresh-modules: $m is not current"; done
 grep -q 'omadows_keys.lua brought up to date' "$scratch/out" || fail "--refresh-modules: not reported"
 run --refresh-modules | grep -q 'every dressed theme has the current modules' || fail "--refresh-modules twice: nothing to do not said"
 [[ $(info accent) == "-" ]] && [[ -f $themes/windows-dusk/colors.toml ]] || fail "--refresh-modules touched more than the modules"
+# the toast card: a theme dressed before it existed (none), or with an old one, is flagged and refreshed with the file of its own mode
+rm "$themes/windows-dusk/shell.notifications.toml"
+run --list | grep -q 'shell.notifications.toml out of date' || fail "list: a missing toast card is not flagged"
+run --refresh-modules >"$scratch/out" 2>&1 || fail "--refresh-modules (card) failed"
+cmp -s "$root/themes/omadows/shell.notifications.toml" "$themes/windows-dusk/shell.notifications.toml" || fail "--refresh-modules: the dark card was not restored"
+grep -q 'shell.notifications.toml brought up to date' "$scratch/out" || fail "--refresh-modules: the card is not reported"
+run dusk --light >/dev/null 2>&1
+echo '# old' >>"$themes/windows-dusk/shell.notifications.toml"
+run --refresh-modules >/dev/null 2>&1
+cmp -s "$root/themes/omadows-light/shell.notifications.toml" "$themes/windows-dusk/shell.notifications.toml" || fail "--refresh-modules: a light theme did not get the light card"
 
 # ---- --available, --all, --refresh-stale: a theme installed from the marketplace is raw until it is dressed
 # The look's names, as variables: this block is the same in omadows and omatosh apart from these lines.

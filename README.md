@@ -219,7 +219,9 @@ by hand works only until the next `--topbar` run, which removes it again while `
 a theme may replace the `[notifications]` section of the shell's `shell.toml` by shipping `shell.notifications.toml`. Each
 theme of the look does, so a card gets the Windows 11 toast surface, a 1px hairline border and the theme's text colour; its
 timer line (`countdown`) is left out on purpose, so it follows the accent, also one set with [`./accent`](#accent).
-Corners follow Hyprland's rounding, which the look sets to 8px. Switching to another theme brings Omarchy's own cards back.
+Corners follow Hyprland's rounding, which the look sets to 8px. A [dressed theme](#dress-any-omarchy-theme-experimental) gets the
+same card, the dark or the light one by its mode (a copy of the file, whose colours are the fixed Fluent ones, not the source
+theme's); `./dress`, the redress hook and `./dress --refresh-modules` put it there. Switching to another theme brings Omarchy's own cards back.
 
 **Not possible without editing Omarchy's files, so not done:** the card's place (Omarchy's are at the top right, below the
 top bar; Windows' are at the bottom right), the slide-in from the right (Omarchy's own scale animation stays), the time on
@@ -229,7 +231,9 @@ shows up to three (`omarchy-notification-send --action`). Details and sources: [
 **Sounds (opt-in).** Omarchy plays no sound for a notification. `./install.sh --sounds` (or `./extras on sounds`) installs a
 small user service, `omadows-sounds`, that listens on the session bus and plays a short sound for each notification: one
 for a normal one, one for a critical one. It stays quiet during Do Not Disturb and for Omarchy's own confirmations (volume,
-brightness), transient cards and cards that only update another. (It does not mirror Omarchy's silencing under a
+brightness), transient cards and cards that only update another. Normal notifications closer than a second are one sound; a
+critical one always plays. A player that hangs is killed after 5 s, and at most 4 run at once. While Do Not Disturb is on, the
+service asks the shell at most every 3 s (a switch can take that long to be noticed). (It does not mirror Omarchy's silencing under a
 fullscreen window.) The two files shipped are CC0 sounds from a game-art pack, credited in `CREDITS.md`; **they are not
 Windows sounds**, and nothing from Microsoft is used. To use your own, put `notification.ogg` (or `.wav`, `.oga`, `.flac`,
 `.mp3`) and `critical.ogg` into `~/.config/omadows/sounds/`; yours win, and omadows never touches that folder. The player is
@@ -471,7 +475,7 @@ omarchy theme set windows-frost
 ./dress --install https://github.com/erikrjohansson/omarchy-sleighride-theme   # install, dress and switch in one go (below)
 ./dress --list                # dressed themes, with a note when the source changed, went away or lost a wallpaper
 ./dress --list --json         # the same list as a JSON array on stdout, for a panel or a script (empty list: [])
-./dress --refresh-modules    # new omadows*.lua into every dressed theme (install.sh does it)
+./dress --refresh-modules    # new omadows*.lua and notification card into every dressed theme (install.sh does it)
 ./dress --remove frost        # deletes windows-frost, and only a folder this command made; never the active theme
 ```
 
@@ -520,7 +524,7 @@ terminals and the app templates all read it. The look's `hyprland.lua`, `foot.in
 written beside it, and the `.omadows` marker, so the appearance hook treats it as a theme of the look (`./uninstall.sh`
 removes dressed themes too). `./accent` dresses them again with its colour (see [Accent](#accent)). With [omalook](https://github.com/bmaltais/omalook)
 the same commands run as `omalook dress THEME`, `omalook dress --install URL` and `omalook accent COLOR` (this look's
-`omalook.json` has a `dress` key naming them), and omalook knows dressed themes. A dressed theme carries its own copy of the look's Lua modules: `./install.sh` and `./dress --refresh-modules`
+`omalook.json` has a `dress` key naming them), and omalook knows dressed themes. A dressed theme carries its own copy of the look's Lua modules and of its notification card (`shell.notifications.toml`, see [Notifications](#notifications)): `./install.sh` and `./dress --refresh-modules`
 bring them up to date, and `./dress --list` flags a stale copy. A `colors.toml` is read the way Omarchy reads it (line by line:
 a repeated key, an unused key with an odd colour, a `[header]` are fine; `mode` is light only when it says exactly `light`;
 `accent` falls back to `color4`). The colour rules are in `colour/dress_colour.py`, the files in
@@ -531,7 +535,7 @@ a repeated key, an unused key with an odd colour, a `[header]` are fine; `mode` 
 repo or into the dressed theme, because their licences are the authors' (some say none). Only regular files are linked;
 a symlink in the source is skipped and named, never followed. So the dressed theme needs its source: remove the source
 and the wallpapers break (`./dress --list` says so). Nothing else of the source is carried: no Lua, no `shell.toml`, no
-terminal or app files, which could fight the look. It refuses a theme that is not installed, a `colors.toml` it cannot read
+terminal or app files, which could fight the look (the notification card is the look's own, not the source's). It refuses a theme that is not installed, a `colors.toml` it cannot read
 (it names the key), a name with a path in it, an Omadows theme, and a `windows-<theme>` folder it did not make. It never runs
 `omarchy theme set`. Run it again after `omarchy theme update` to follow the source. A crash can leave a `.windows-<theme>.*`
 temporary folder, which Omarchy's list would show; the next run removes ones older than ten minutes.

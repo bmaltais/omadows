@@ -22,7 +22,8 @@
   dress --refresh-stale          dress again every dressed theme whose source theme changed (`omarchy theme update`), keeping its
                                  accent and forced mode; one whose source is gone is reported and left as it is. Switches nothing.
   dress --remove THEME           delete windows-THEME (only a folder this command made, and never the active theme)
-  dress --refresh-modules        copy the current omadows*.lua over the ones in the dressed themes (install.sh does)
+  dress --refresh-modules        copy the current omadows*.lua and shell.notifications.toml over the ones in the dressed themes
+                                 (install.sh does)
 
 Vocabulary: THEME is an Omarchy theme (colours and wallpapers). The Windows look is what Omadows adds (shape, keys,
 titlebars). A dressed theme is an Omarchy theme rendered for the look: windows-THEME.
@@ -33,6 +34,8 @@ What it writes, from a THEME in ~/.config/omarchy/themes or in Omarchy's own the
   wallpapers     one symlink per regular file of the theme's backgrounds/ (with intros/ and loops/) and its preview.png.
                  Never copied: their licences are the theme's. A symlink in the source is never followed.
   hyprland.lua, foot.ini, ghostty.conf, the omadows*.lua modules, the .omadows marker and .dressed
+  shell.notifications.toml  the Windows toast card of the look's own theme of the same mode (omadows, or omadows-light), copied as it
+                 is: its colours are the fixed Fluent surface and hairline, not the source theme's, so nothing in it is adapted.
   Nothing else of the source (no Lua, no shell.toml, no app files): they could fight the look.
 
 Except with --install it never runs `omarchy`; it prints the command. Re-running rewrites the folder whole (a temporary folder, then a
@@ -67,6 +70,10 @@ DRESSED = ".dressed"
 LOOK_THEMES = ("omadows", "omadows-light", "glassy", "glassy-light")
 LOOK_MARKERS = (".omadows", ".omatosh")
 LUA_MODULES = ("omadows.lua", "omadows_keys.lua", "omadows_switcher.lua")
+# The toast card of the notifications (Omarchy puts this file in place of the [notifications] section of shell.toml). Its colours are the
+# fixed Fluent card surface and hairline of the mode, never the source theme's, so the dressed theme gets the file of the look's own
+# theme of the same mode, copied as it is.
+NOTIFICATIONS = "shell.notifications.toml"
 # The same extensions Omarchy picks backgrounds by (omarchy-theme-set), stills and videos.
 MEDIA = {".jpg", ".jpeg", ".png", ".gif", ".bmp", ".webp", ".mp4", ".m4v", ".mov", ".webm", ".mkv", ".avi"}
 # Where a theme keeps wallpapers: stills in backgrounds/, their intro and loop clips beside them (omarchy-theme-bg-boot-intro).
@@ -299,8 +306,8 @@ def make(name, force_mode, accent=KEEP):
         (stage / "hyprland.lua").write_text(df.hyprland_lua(palette, f"{label} ({palette['mode']})"))
         (stage / "foot.ini").write_text(df.foot_ini(palette))
         (stage / "ghostty.conf").write_text(df.ghostty_conf(palette, label))
-        for module in LUA_MODULES:
-            shutil.copyfile(HERE / "lua" / module, stage / module)
+        for name, source_file in shared_files(palette["mode"]).items():
+            shutil.copyfile(source_file, stage / name)
         for rel, absolute in plan:
             link = stage / rel
             link.parent.mkdir(parents=True, exist_ok=True)
@@ -425,26 +432,35 @@ def dressed_themes():
     return [(folder, info) for folder in sorted(THEMES.iterdir()) if not folder.name.startswith(".") and (info := ours_info(folder)) is not None]
 
 
-def modules_stale(folder):
-    """The omadows*.lua modules of a dressed theme that differ from this checkout's (or are missing)."""
-    return [m for m in LUA_MODULES if not (folder / m).is_file() or not filecmp.cmp(HERE / "lua" / m, folder / m, shallow=False)]
+def shared_files(mode):
+    """{name: path in this checkout} of the files every dressed theme of `mode` holds as copies: the Lua modules and the toast card."""
+    files = {m: HERE / "lua" / m for m in LUA_MODULES}
+    files[NOTIFICATIONS] = HERE / "themes" / ("omadows-light" if mode == "light" else "omadows") / NOTIFICATIONS
+    return files
+
+
+def modules_stale(folder, info):
+    """The copied files (shared_files) of a dressed theme that differ from this checkout's (or are missing)."""
+    mode = "light" if info.get("mode") == "light" else "dark"
+    return [n for n, src in shared_files(mode).items() if not (folder / n).is_file() or not filecmp.cmp(src, folder / n, shallow=False)]
 
 
 def refresh_modules():
-    """Put this checkout's omadows*.lua into every dressed theme, each file replaced whole."""
+    """Put this checkout's omadows*.lua and shell.notifications.toml into every dressed theme, each file replaced whole."""
     changed = 0
-    for folder, _ in dressed_themes():
-        for module in modules_stale(folder):
-            fd, tmp = tempfile.mkstemp(dir=folder, prefix=f".{module}.")
+    for folder, info in dressed_themes():
+        mode = "light" if info.get("mode") == "light" else "dark"
+        for name in modules_stale(folder, info):
+            fd, tmp = tempfile.mkstemp(dir=folder, prefix=f".{name}.")
             os.close(fd)
             try:
-                shutil.copyfile(HERE / "lua" / module, tmp)
+                shutil.copyfile(shared_files(mode)[name], tmp)
                 os.chmod(tmp, 0o644)
-                os.replace(tmp, folder / module)
+                os.replace(tmp, folder / name)
             except BaseException:
                 Path(tmp).unlink(missing_ok=True)
                 raise
-            print(f"{folder.name}: {module} brought up to date")
+            print(f"{folder.name}: {name} brought up to date")
             changed += 1
     if not changed:
         print("every dressed theme has the current modules")
@@ -484,7 +500,7 @@ def dressed_records():
             "sourceInstalled": installed,
             "sourceUpdated": updated,
             "brokenLinks": sum(1 for p in folder.rglob("*") if p.is_symlink() and not p.exists()),
-            "modulesStale": bool(modules_stale(folder)),
+            "modulesStale": bool(modules_stale(folder, info)),
             "active": folder.name == active,
         })
     return records
@@ -508,7 +524,7 @@ def list_dressed(as_json=False):
         if r["brokenLinks"]:
             notes.append(f"{r['brokenLinks']} wallpaper link(s) broken")
         if r["modulesStale"]:
-            notes.append("omadows*.lua out of date: run ./dress --refresh-modules (install.sh does)")
+            notes.append("omadows*.lua or shell.notifications.toml out of date: run ./dress --refresh-modules (install.sh does)")
         if r["accent"]:
             notes.append(f"your accent {r['accent']}")
         print(f"{r['name']}  from {source}  {r['mode'] or '?'}  {r['dressedAt'] or '?'}" + (f"  [{'; '.join(notes)}]" if notes else ""))
