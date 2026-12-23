@@ -17,13 +17,10 @@ omadows uses no Microsoft wallpaper, font, icon, sound or logo; the name only sa
 - **Titlebars**: title on the left; minimize, maximize and close on the right, as plain glyphs.
 - **Terminals**: foot and Ghostty colours to match. The dark ones are 95% opaque with blur (a hint of Mica); the
   light ones are solid.
-- **Wallpapers**: abstract art, nothing from Microsoft. Each theme has two blue "blooms" drawn by code
-  (`scripts/make-wallpapers.py`); on top of those, Omadows has seven dark and Omadows Light two light wallpapers that are
-  AI-generated (FLUX.2 Klein 4B, Apache-2.0, run in the author's own image app Fugue; prompts and settings in
-  [`docs/wallpapers-provenance.md`](docs/wallpapers-provenance.md), licence note in `CREDITS.md`). Dark ones are only in
-  the dark theme and light ones only in the light theme. Omarchy's background picker and next-background key cycle through
-  them (the blooms come first, so a fresh `omarchy theme set` starts on one). To make the accent match whichever one is
-  set, run [`./accent --from-wallpaper`](#accent).
+- **No wallpapers**: the look ships none. Each theme has no `backgrounds/` folder, and Omarchy then draws a background from the
+  theme's colours. To get wallpapers, pick themes from the Omarchy marketplace: `omarchy theme install URL`, then
+  `./dress --install URL` to wear the look (with [omalook](https://github.com/bmaltais/omalook): `omalook dress --install URL`), or dress a local theme with `./dress THEME`.
+  To make the accent match whichever wallpaper is set, run [`./accent --from-wallpaper`](#accent).
 - **Fonts**: the titlebar uses Selawik, else Inter, else Noto Sans, else the system sans-serif. Nothing is bundled.
 - **Inside apps** (opt-in, `--appearance`): a Fluent GTK theme, Win11-style icons, a white Fluent cursor and the
   Selawik UI font. See [Inside apps](#inside-apps).
@@ -613,7 +610,7 @@ the theme), but never switched on or off by omadows. `lua/omadows_keys.lua` hold
 ## Testing
 
 `scripts/check` runs in a few seconds and needs no compositor: Lua syntax, unit tests of both Lua modules against
-a mock of Hyprland, palette and contrast checks, the accent colour logic on small ImageMagick pictures (`tests/accent_test.py`) and `./accent` in scratch homes with a stub refresh, `./dress` (its colour rules in `tests/dress_test.py`; the command in scratch homes on fixture themes: odd palettes, refusals, a symlinked wallpaper, source Lua that must not be carried, idempotence), wallpaper sizes, the terminal files against Omarchy's own
+a mock of Hyprland, palette and contrast checks, the accent colour logic on small ImageMagick pictures (`tests/accent_test.py`) and `./accent` in scratch homes with a stub refresh, `./dress` (its colour rules in `tests/dress_test.py`; the command in scratch homes on fixture themes: odd palettes, refusals, a symlinked wallpaper, source Lua that must not be carried, idempotence), that the themes ship no wallpapers, the terminal files against Omarchy's own
 templates, and install / reinstall / refuse-foreign / uninstall in scratch homes, `--appearance` included (fake
 pinned archives, a stub `gsettings`, `curl` and `hyprctl`; no network) and `--taskbar` and `--topbar` (a fixture `shell.json`) and `--switcher` (stub `omarchy` and `omarchy-shell`), `--redress` (the hook driven as Omarchy runs it, stub `omarchy-theme-set`, real `./dress`), `--sounds` (a stub `systemctl`, then the listener on a private session bus with stub players: no real bus, no sound), the toast file rendered by Omarchy's own template step, the Alt+Tab keys against the mock
 and the switcher's logic under Node (`tests/switcher_model.test.js`). It never touches your real `~/.config`,
@@ -625,8 +622,6 @@ mouse and keyboard): `OMARCHY_PATH=/usr/share/omarchy scripts/switcher-dev up`, 
 `sync SESSION N H V FINAL` sends the plugin the message a key would, `shot FILE` takes a picture, `layout` says where the tiles are, `down`
 ends it (`SWITCHER_THEME=omadows-light` for the light palette). The session has a bare Hyprland config, so the Lua keys
 cannot be driven there; see CREDITS.md and the handoff notes for what was and was not proven.
-
-`scripts/make-wallpapers.py` (python3, numpy, ImageMagick) draws the four bloom wallpapers again; the nine AI-generated ones are regenerated from `docs/wallpapers-provenance.md`.
 
 ## Licence
 

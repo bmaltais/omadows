@@ -36,7 +36,7 @@ for t in omadows omadows-light; do
   for f in colors.toml hyprland.lua omadows.lua omadows_keys.lua omadows_switcher.lua ghostty.conf foot.ini .omadows; do
     [[ -f $themes/$t/$f ]] || fail "install: $t/$f missing"
   done
-  [[ -n $(ls "$themes/$t/backgrounds" 2>/dev/null) ]] || fail "install: $t has no backgrounds"
+  [[ ! -e $themes/$t/backgrounds ]] || fail "install: $t has a backgrounds folder (the look ships no wallpapers)"
   cmp -s "$root/lua/omadows.lua" "$themes/$t/omadows.lua" || fail "install: $t/omadows.lua is not the shared file"
   cmp -s "$root/lua/omadows_keys.lua" "$themes/$t/omadows_keys.lua" || fail "install: $t/omadows_keys.lua is not the shared file"
   cmp -s "$root/lua/omadows_switcher.lua" "$themes/$t/omadows_switcher.lua" || fail "install: $t/omadows_switcher.lua is not the shared file"
@@ -51,6 +51,17 @@ expect "reinstall" run "$root/install.sh"
 echo omadows >"$home/.local/state/omarchy/current/theme.name"
 expect "reinstall while active" run "$root/install.sh"
 [[ $(cat "$home/.local/state/omadows/previous-theme") == tokyo-night ]] || fail "reinstall: previous theme overwritten by an Omadows one"
+
+# an earlier install left wallpapers in the look's own theme folders: a reinstall removes them there, and only there
+for t in omadows omadows-light; do mkdir -p "$themes/$t/backgrounds" && echo old >"$themes/$t/backgrounds/1-old.jpg"; done
+mkdir -p "$themes/mine/backgrounds" "$home/.config/omarchy/backgrounds/omadows"
+echo mine >"$themes/mine/backgrounds/1.jpg"; echo mine >"$home/.config/omarchy/backgrounds/omadows/user.jpg"
+echo omadows >"$home/.local/state/omarchy/current/theme.name"
+run "$root/install.sh" --files-only >"$scratch/out" 2>&1 || fail "reinstall over old wallpapers: failed"
+for t in omadows omadows-light; do [[ ! -e $themes/$t/backgrounds ]] || fail "reinstall: the old wallpapers of $t linger"; done
+[[ $(cat "$themes/mine/backgrounds/1.jpg") == mine && $(cat "$home/.config/omarchy/backgrounds/omadows/user.jpg") == mine ]] || fail "reinstall: touched a wallpaper that is not the look's own"
+grep -q 'Run: omarchy theme set omadows' "$scratch/out" || fail "reinstall: the active theme lost its wallpapers and no reload hint was given"
+echo omadows >"$home/.local/state/omarchy/current/theme.name"
 
 # uninstall with an Omadows theme active: switches back first, removes only its own
 run STUB_FAIL=1 "$root/uninstall.sh" >/dev/null 2>&1 && fail "uninstall: succeeded although the switch failed"

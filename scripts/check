@@ -1,6 +1,6 @@
 #!/bin/bash
 # Fast checks, no compositor, nothing outside a scratch folder: Lua syntax and tests, palettes,
-# backgrounds, terminal files against Omarchy's template, install / uninstall in scratch homes.
+# no wallpapers shipped, terminal files against Omarchy's template, install / uninstall in scratch homes.
 # Run before committing.
 set -u
 
@@ -49,17 +49,10 @@ fi
 # ---- ./dress: the colour rules (and that the shipped terminal files are what dress_files renders), then the command in scratch homes
 python3 -I "$root/tests/dress_test.py" >"$scratch/dress.out" 2>&1 || { cat "$scratch/dress.out"; fail "dress: colour tests"; }
 
-# ---- backgrounds: at least two per theme, 16:9 (the drawn blooms 3840x2160, the AI-generated ones 1920x1080), small, listed in CREDITS.md
+# ---- the themes ship no wallpapers (Omarchy draws a background from a theme's colours)
 [[ -f $root/CREDITS.md ]] || fail "CREDITS.md missing"
 for t in "$root"/themes/*/; do
-  n=$(find "$t/backgrounds" -name '*.jpg' | wc -l)
-  ((n >= 2)) || fail "$(basename "$t"): fewer than 2 backgrounds"
-  while read -r f; do
-    read -r w h < <(identify -format '%w %h' "$f" 2>/dev/null || echo "0 0")
-    ((w == 3840 && h == 2160)) || ((w == 1920 && h == 1080)) || fail "$f is not 3840x2160 or 1920x1080"
-    (($(stat -c %s "$f") < 600000)) || fail "$f is over 600 KB"
-    grep -q "$(basename "$f")" "$root/CREDITS.md" || fail "CREDITS.md does not list $(basename "$f")"
-  done < <(find "$t/backgrounds" -name '*.jpg')
+  [[ ! -e $t/backgrounds ]] || fail "$(basename "$t"): ships a backgrounds folder"
 done
 
 # ---- no Microsoft assets or Segoe by name in what ships (README and CREDITS may say what is not used)
