@@ -11,7 +11,8 @@
 # (~/.local/state/omadows/redress-previous). The look was on when that theme carries the .omadows marker, which the look's
 # own themes and every dressed theme do. Omarchy has already moved on by then, so nothing else can tell.
 # The switch to windows-THEME runs this hook again: that theme carries the marker, so it only notes it and does nothing
-# else (and OMADOWS_REDRESS stops a nested run in any case). A theme that cannot be dressed stays as it is, and the look
+# else (and OMADOWS_REDRESS stops a nested run in any case). A theme that cannot be dressed stays as it is (a notification says why,
+# when omarchy-notification-send exists), and the look
 # counts as still on, so the next plain theme is tried again. omalook's `set stock` turns the extra off before it switches,
 # so leaving the look that way is not undone.
 set -u
@@ -63,8 +64,13 @@ still_current() { [[ $(cat "$HOME/.local/state/omarchy/current/theme.name" 2>/de
 still_current || exit 0
 
 # The look was on and a plain theme was picked: dress it, then switch to the dressed one.
-if ! "$here/dress" "$new" >&2; then
+# dress's own output goes to stderr as before; its error (stderr) is also kept, to tell the desktop why.
+if ! err=$("$here/dress" "$new" 2>&1 >&2); then
+  [[ -n $err ]] && echo "$err" >&2
   say "could not dress $new; it stays as it is"
+  # A notification, best effort: the first line of dress's error, argv only, never a reason for the hook to fail.
+  command -v omarchy-notification-send >/dev/null &&
+    omarchy-notification-send -u normal --app-name omadows "Could not dress $new" "${err%%$'\n'*}" >/dev/null 2>&1
   exit 0
 fi
 still_current || exit 0

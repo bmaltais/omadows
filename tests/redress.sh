@@ -21,6 +21,12 @@ echo "$1" >"$HOME/.local/state/omarchy/current/theme.name"
 exit 0
 STUB
 cp "$scratch/bin/omarchy-theme-set" "$scratch/bin/omarchy"
+# omarchy-notification-send: records one line per argument (argv, so no shell can have been involved), and fails when asked to
+cat >"$scratch/bin/omarchy-notification-send" <<'STUB'
+#!/bin/bash
+printf '%s\n' "$@" >>"$HOME/notified"
+[[ ! -e $HOME/notify-fail ]]
+STUB
 chmod +x "$scratch/bin"/*
 
 new_home() {
@@ -107,10 +113,19 @@ mkdir -p "$themes/broken" && echo 'accent = "#zzzzzz"' >"$themes/broken/colors.t
 switch broken
 [[ $(calls) == "set broken (OMADOWS_REDRESS=)" && ! -e $themes/windows-broken ]] || fail "a broken theme: unexpected switches: $(calls)"
 grep -q 'could not dress broken' "$scratch/out" || fail "a broken theme: not said"
+{ grep -q '^Could not dress broken$' "$home/notified" && grep -q '^dress: broken: .*accent' "$home/notified"; } || fail "a broken theme: no notification with dress's first error line: $(cat "$home/notified" 2>/dev/null)"
+[[ $(grep -c '^dress: ' "$home/notified") == 1 ]] || fail "a broken theme: the notification holds more than the first line of the error"
 [[ $(cat "$previous") == windows-dusk ]] || fail "a broken theme changed the remembered look"
 : >"$home/calls"
 switch nord
 [[ -f $themes/windows-nord/.dressed ]] && [[ $(cat "$home/.local/state/omarchy/current/theme.name") == windows-nord ]] || fail "after a failure the next theme was not dressed"
+
+# 6b. a failing notifier changes nothing: the hook still ends well and the next theme is dressed as before
+touch "$home/notify-fail"
+mkdir -p "$themes/broken2" && echo 'accent = "#zzzzzz"' >"$themes/broken2/colors.toml"
+switch broken2; rc=$?
+{ [[ $rc == 0 && ! -e $themes/windows-broken2 ]] && grep -q '^Could not dress broken2$' "$home/notified"; } || fail "a failing notifier broke the hook ($rc)"
+rm "$home/notify-fail"
 
 # 7. a windows-X of somebody else's blocks the dressing and is left alone
 echo windows-nord >"$previous"

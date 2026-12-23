@@ -487,6 +487,31 @@ not installed again, only dressed (for a newer source: `omarchy theme update`, t
 fails nothing else runs; if the dressing fails the theme stays installed raw. Note that `omarchy theme install` itself sets the
 theme it installs, so the raw theme shows briefly before the dressed one.
 
+**Themes you install from the marketplace.** A theme installed with `omarchy theme install`, the Super+Space menu or the
+marketplace plugin is a raw folder in `~/.config/omarchy/themes`: set, but not dressed. Dress them in four steps:
+
+1. Install themes by any route.
+2. `./dress --available` lists the installed themes that could be dressed, and why one cannot (a missing key, no `colors.toml`).
+3. `./dress --all` dresses every one of yours that is not dressed yet and switches nothing (`omarchy theme set windows-THEME` to use one).
+4. `./extras on redress` does it for you when you pick a raw theme with the look on; `./dress --refresh-stale` dresses again the
+   themes whose source changed after `omarchy theme update`.
+
+```bash
+./dress --available           # name, origin (user, omarchy), mode, and "dressed", "not dressed" or why not
+./dress --available --json    # the same as a JSON array: name, origin, mode, dressed, canDress, reason (null when it can)
+./dress --all                 # dress your installed themes that are not dressed yet; one that fails is reported, the rest go on
+./dress --all --light         # (or --dark) forced mode for the ones it dresses now
+./dress --all --include-omarchy   # Omarchy's own themes too (about twenty), not just the ones you installed
+./dress --refresh-stale       # dress again every dressed theme whose source commit changed, keeping its accent and forced mode
+```
+
+`--available` leaves out the look's own themes, every dressed theme and the other look's themes (macOS, Glassy), and ignores a
+symlinked folder. `--all` exits 1 when any theme failed, but dresses the others, and ends with a line such as
+`dressed 3, skipped 1 already dressed, failed 0`. `--refresh-stale` reads a theme's commit from its `.git` folder, so it sees what
+`omarchy theme update` changed; a dressed theme whose source is gone is named and left as it is, and when the active theme is
+refreshed it prints the `omarchy theme set` command that loads it. With `./extras on redress`, a theme that cannot be dressed
+leaves a notification with the reason, and stays as it is.
+
 **What changes, what stays.** Surfaces become the fixed Fluent neutrals of the theme's mode (a light theme gets the
 light ones). The theme's accent is kept and made readable the same way `./accent` does (4.5:1 on the surface, the
 selection 7:1 with the brightest text), its foreground is kept when it reads 7:1 (else the Fluent text), and its ANSI
