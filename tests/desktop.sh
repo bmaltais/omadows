@@ -84,7 +84,12 @@ run "$root/uninstall.sh" >/dev/null 2>&1 || fail "uninstall with a foreign plugi
 new_home gone
 mkdir -p "$home/.config/omarchy/plugins/other.plugin" && echo keep >"$home/.config/omarchy/plugins/other.plugin/manifest.json"
 run "$root/install.sh" --desktop >/dev/null 2>&1
+# the icons' remembered places are the user's data: uninstall leaves them
+mkdir -p "$home/.local/state/omadows" && echo '{"version":1,"autoArrange":false,"cells":{"files":[4,1]}}' >"$home/.local/state/omadows/desktop-icons.json"
 run "$root/uninstall.sh" >"$scratch/out" 2>&1 || fail "uninstall failed"
+[[ $(cat "$home/.local/state/omadows/desktop-icons.json" 2>/dev/null) == *'"files":[4,1]'* ]] || fail "uninstall: touched the icons' state file"
+run "$root/extras" off desktop >/dev/null 2>&1 || fail "extras off desktop failed"
+[[ -f $home/.local/state/omadows/desktop-icons.json ]] || fail "extras off desktop: removed the icons' state file"
 called "omarchy plugin disable $id" || fail "uninstall: did not disable the plugin"
 [[ ! -e $plugin ]] || fail "uninstall: left the plugin"
 [[ $(cat "$home/.config/omarchy/plugins/other.plugin/manifest.json") == keep ]] || fail "uninstall: touched another plugin"

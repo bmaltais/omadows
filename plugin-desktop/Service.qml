@@ -1,7 +1,8 @@
 // Desktop icons and a right-click desktop menu, Windows 11 style. A layer-shell surface on the Bottom layer (above the
 // wallpaper, below every window) over the leftmost monitor draws Files, Trash and the files of the desktop folder as a grid;
 // the menus are drawn on a second surface on the Overlay layer so that they can lie over windows. Neither takes the
-// keyboard, except while an icon is being renamed. What is decided (the folder, the grid, the menus, every command's argv)
+// keyboard, except while an icon is being renamed. Icons are dragged to a cell of the grid and stay there (a file of the user's
+// state folder, not the desktop folder), unless "Auto arrange icons" is on. What is decided (the folder, the grid, the menus, every command's argv)
 // lives in DesktopModel.js, which has no Quickshell in it and is tested under Node. See README.md "Desktop icons".
 import QtQuick
 import Qt.labs.folderlistmodel
@@ -44,6 +45,16 @@ Item {
   property string pendingRename: ""         // a folder just made: renamed as soon as it is listed
   property var reserved: ({ left: 0, top: 0, right: 0, bottom: 0 })   // room taken by bars on this monitor
 
+  // Where the icons sit (see Model.arrange): remembered per entry in the state file, which is read once at the start.
+  property bool stateLoaded: false
+  property var stored: ({})                 // entry key -> [col, row]: what the state file says (never trimmed by a smaller screen)
+  property bool autoArrange: false          // on: the automatic layout and no dragging; the memory is kept for when it goes off
+  property var pressRelease: null           // the selection a click settles on when the button comes up (a press on a selected icon); else null
+  property bool dragging: false
+  property var ghosts: []                   // the icons being dragged: { entry, label, x, y } at the start
+  property real dragDx: 0
+  property real dragDy: 0
+
   property bool menuOpen: false
   property real menuX: 0
   property real menuY: 0
@@ -60,9 +71,76 @@ Item {
     return Model.primaryScreen(list)
   }
   readonly property var screenInfo: screenIndex >= 0 ? Quickshell.screens[screenIndex] : null
-  readonly property var positions: Model.layout(items.length, { width: area.width, height: area.height }, { width: cellWidth, height: cellHeight }, margin)
+  readonly property var cellSize: ({ width: cellWidth, height: cellHeight })
+  readonly property string statePath: Model.stateFilePath(home, Quickshell.env("XDG_STATE_HOME"))
+  readonly property var grid: Model.gridFor({ width: area.width, height: area.height }, cellSize, margin)
+  readonly property var keys: items.map(Model.entryKey)
+  readonly property var cells: Model.arrange(keys, stored, autoArrange, grid)
+  readonly property var positions: Model.placeCells(cells, cellSize, margin)
 
   Translations { id: strings; directory: Qt.resolvedUrl("i18n") }
+
+  // ------------------------------------------------------------ where the icons sit
+
+  // Read once. A file that is missing, unreadable or not what we wrote counts as none (Model.parseState); the next write replaces it.
+  // Written with a temporary file and a rename (FileView's atomicWrites), after the folder is made, and only after it was read, so
+  // that a drop can never put defaults over a file that was not read yet.
+  FileView {
+    id: stateFile
+    path: root.statePath
+    atomicWrites: true
+    printErrors: false
+    onLoaded: {
+      var state = Model.parseState(text())
+      root.stored = state.cells
+      root.autoArrange = state.autoArrange
+      root.stateLoaded = true
+    }
+    onLoadFailed: root.stateLoaded = true
+    onSaveFailed: console.warn("omadows-desktop: could not write " + root.statePath)
+  }
+
+  // What is gone from the desktop is forgotten here, but only while the folder is really listed (a missing or still loading
+  // folder shows nothing, and that must not wipe the memory).
+  function saveState() {
+    if (!root.stateLoaded) return
+    if (root.desktopExists && folderList.status === FolderListModel.Ready) root.stored = Model.pruneStored(root.stored, root.keys)
+    var text = Model.serializeState(root.autoArrange, root.stored)
+    root.run(["mkdir", "-p", "--", Model.parentOf(root.statePath)], function (code) { if (code === 0) stateFile.setText(text) })
+  }
+
+  function indexOfPath(path) {
+    for (var i = 0; i < root.items.length; i++) if (root.items[i].path === path) return i
+    return -1
+  }
+
+  // A drag of the icon at `path`: the whole selection when it is part of it. The icons stay where they are, dimmed, and a copy of
+  // each follows the pointer.
+  function beginDrag(path) {
+    var paths = root.selected.indexOf(path) >= 0 ? root.selected : [path]
+    root.ghosts = paths.map(function (p) {
+      var i = root.indexOfPath(p)
+      return i < 0 ? null : { entry: root.items[i], x: root.positions[i].x, y: root.positions[i].y }
+    }).filter(function (g) { return g !== null })
+    root.dragDx = 0
+    root.dragDy = 0
+    root.dragging = true
+  }
+  function endDrag(dx, dy) {
+    var moved = root.ghosts.map(function (g) { return Model.entryKey(g.entry) })
+    root.dragging = false
+    root.ghosts = []
+    var next = Model.drop(root.stored, root.keys, root.cells, moved, Model.dropDelta(dx, dy, root.cellSize), root.grid)
+    if (next === null) return
+    root.stored = next
+    root.saveState()
+  }
+  function cancelDrag() { root.dragging = false; root.ghosts = [] }
+
+  function toggleAutoArrange() {
+    root.autoArrange = !root.autoArrange
+    root.saveState()
+  }
 
   // ------------------------------------------------------------ data
 
@@ -266,7 +344,7 @@ Item {
     repeat: true
     running: root.remapPending
     onTriggered: {
-      if (root.renamingPath !== "" || root.menuOpen || backdrop.banding) return
+      if (root.renamingPath !== "" || root.menuOpen || backdrop.banding || root.dragging) return
       root.remapPending = false
       root.deskLayer = WlrLayer.Background
       backToBottom.restart()
@@ -367,6 +445,10 @@ Item {
     root.run(argv, function (code) {
       root.renameBusy = false
       if (code === 0) {
+        // The file keeps its place under its new name.
+        var index = root.indexOfPath(entry.path)
+        var moved = Model.renameKey(root.stored, Model.entryKey(entry), Model.entryKey({ builtin: false, name: text }), root.autoArrange || index < 0 ? null : root.cells[index])
+        if (moved !== null) { root.stored = moved; root.saveState() }
         root.selected = [Model.parentOf(entry.path) + "/" + text]
         root.renamingPath = ""
       } else root.renameFailed(entry)
@@ -401,6 +483,7 @@ Item {
     root.closeMenu()
     switch (id) {
       case "refresh": root.refresh(); break
+      case "auto-arrange": root.toggleAutoArrange(); break
       case "new-folder": root.newFolder(); break
       case "terminal": case "personalize": { var argv = Model.argvFor(id, root.context({ entries: [] })); if (argv) Quickshell.execDetached(argv); break }
       case "open": for (var i = 0; i < entries.length; i++) root.open(entries[i]); break
@@ -431,13 +514,13 @@ Item {
         var item = iconRepeater.itemAt(i)
         if (!item) continue
         var p = item.mapToItem(null, 0, 0)
-        icons.push({ label: item.title, icon: item.iconSource, kind: item.entry.kind, path: item.entry.path, x: Math.round(p.x), y: Math.round(p.y), width: Math.round(item.width), height: Math.round(item.height), selected: item.selected, renaming: item.renaming, failed: item.renameFailed })
+        icons.push({ label: item.title, icon: item.iconSource, kind: item.entry.kind, path: item.entry.path, x: Math.round(p.x), y: Math.round(p.y), width: Math.round(item.width), height: Math.round(item.height), selected: item.selected, renaming: item.renaming, failed: item.renameFailed, col: root.cells[i] ? root.cells[i].col : -1, row: root.cells[i] ? root.cells[i].row : -1 })
       }
       var menu = null
       if (root.menuOpen) {
         var rows = []
         for (var r = 0; r < root.menuItems.length; r++)
-          if (!root.menuItems[r].separator) rows.push({ id: root.menuItems[r].id || "", key: root.menuItems[r].key, x: Math.round(mainMenu.x), y: Math.round(mainMenu.y + mainMenu.rowTop(r)), width: Math.round(mainMenu.width), height: Math.round(mainMenu.rowHeight) })
+          if (!root.menuItems[r].separator) rows.push({ id: root.menuItems[r].id || "", key: root.menuItems[r].key, checked: root.menuItems[r].checked === true, x: Math.round(mainMenu.x), y: Math.round(mainMenu.y + mainMenu.rowTop(r)), width: Math.round(mainMenu.width), height: Math.round(mainMenu.rowHeight) })
         var subs = []
         if (subMenu.visible)
           for (var s = 0; s < root.menuItems[root.branchIndex].children.length; s++)
@@ -447,6 +530,7 @@ Item {
       return JSON.stringify({
         desktopDir: root.desktopDir, desktopExists: root.desktopExists, trashExists: root.trashExists, trashFull: root.trashFull, layer: root.deskLayer, screen: root.screenInfo ? root.screenInfo.name : "", window: { width: desk.width, height: desk.height },
         reserved: root.reserved, selected: root.selected, renaming: root.renamingPath, icons: icons, menu: menu,
+        grid: root.grid, autoArrange: root.autoArrange, stateLoaded: root.stateLoaded, statePath: root.statePath, dragging: root.dragging,
       })
     }
   }
@@ -494,7 +578,7 @@ Item {
       }
       onReleased: banding = false
       onClicked: function (event) {
-        if (event.button === Qt.RightButton) root.openMenu(event.x, event.y, Model.desktopMenu(), [])
+        if (event.button === Qt.RightButton) root.openMenu(event.x, event.y, Model.desktopMenu(root.autoArrange), [])
       }
       onDoubleClicked: function (event) {
         if (event.button !== Qt.LeftButton) return
@@ -527,6 +611,9 @@ Item {
           required property var modelData
           required property int index
           readonly property var place: root.positions[index] || { x: 0, y: 0 }
+          visible: root.stateLoaded
+          opacity: root.dragging && root.ghosts.some(function (g) { return g.entry.path === modelData.path }) ? 0.45 : 1
+          dragEnabled: root.stateLoaded && !root.autoArrange
           x: place.x
           y: place.y
           width: root.cellWidth
@@ -542,9 +629,21 @@ Item {
           resets: root.renameResets
           onPressed: function (event) {
             root.finishRename()
-            root.selected = event.button === Qt.RightButton ? Model.menuSelection(root.selected, modelData.path)
-                                                            : Model.clickSelection(root.selected, modelData.path, (event.modifiers & Qt.ControlModifier) !== 0)
+            root.pressRelease = null
+            if (event.button === Qt.RightButton) { root.selected = Model.menuSelection(root.selected, modelData.path); return }
+            var press = Model.pressSelection(root.selected, modelData.path, (event.modifiers & Qt.ControlModifier) !== 0)
+            root.selected = press.selected
+            root.pressRelease = press.onRelease
           }
+          // A click that was not a drag settles a press on an icon that was already selected.
+          onReleased: function (dragged) {
+            if (!dragged && root.pressRelease !== null) root.selected = root.pressRelease
+            root.pressRelease = null
+          }
+          onDragStarted: root.beginDrag(modelData.path)
+          onDragMoved: function (dx, dy) { root.dragDx = dx; root.dragDy = dy }
+          onDragEnded: function (dx, dy) { root.endDrag(dx, dy) }
+          onDragCancelled: root.cancelDrag()
           onOpened: root.open(modelData)
           onMenuRequested: function (x, y) {
             var at = mapToItem(null, x, y)
@@ -553,6 +652,25 @@ Item {
           }
           onRenamed: function (name) { root.commitRename(modelData, name) }
           onRenameCancelled: root.cancelRename()
+        }
+      }
+
+      // The copies that follow the pointer while icons are dragged.
+      Repeater {
+        model: root.ghosts
+        delegate: DesktopIcon {
+          required property var modelData
+          z: 3
+          ghost: true
+          selected: true
+          x: modelData.x + root.dragDx
+          y: modelData.y + root.dragDy
+          width: root.cellWidth
+          height: root.cellHeight
+          iconSize: root.iconSize
+          iconMap: root.iconMap
+          entry: modelData.entry
+          label: modelData.entry.key ? strings.t(modelData.entry.key) : modelData.entry.label
         }
       }
     }

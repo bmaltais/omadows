@@ -1,6 +1,6 @@
 // What the desktop icons decide, with no Quickshell or QML in it, so the same file loads in the shell and under Node
 // (tests/desktop_model.test.js): which folder is the desktop, what an icon is called and shows, where each icon sits in the
-// grid, what a new folder is named, what each menu offers, and the exact argv of every command the plugin runs. No command
+// grid (and where a dragged one lands, and what is remembered of it), what a new folder is named, what each menu offers, and the exact argv of every command the plugin runs. No command
 // is ever built as a shell string: each is an argv list, and a path or name is one element of it.
 
 var NEW_FOLDER = "New folder";
@@ -291,11 +291,204 @@ function hits(positions, cell, rect) {
   return found;
 }
 
-// The selection after a click on `path`: a plain click selects only it, with Ctrl it is added or taken away.
-function clickSelection(selected, path, ctrl) {
+// ---------------------------------------------------------------- remembered places, dragging
+
+// An icon sits in a cell {col, row} of the grid (column 0 is the left edge, row 0 the top). Where it sits is remembered per entry
+// in a small file of the user's state folder (never in the desktop folder), and `stored` is that memory: key -> [col, row]. What is
+// drawn is always `arrange(...)`, a pure function of the entries, the memory, the grid and the auto-arrange switch, so a smaller
+// screen only moves icons on the screen: the memory is changed only by a drop (and by a rename, which carries it to the new name).
+
+var STATE_VERSION = 1;
+var MAX_CELL = 10000;       // a stored cell beyond this is garbage, not a place
+var MAX_STORED = 5000;      // and a file with more entries than this is not ours
+
+// ${XDG_STATE_HOME:-~/.local/state}/omadows/desktop-icons.json (XDG_STATE_HOME counts only when it is absolute).
+function stateFilePath(home, xdgStateHome) {
+  var state = String(xdgStateHome || "");
+  return (state.charAt(0) === "/" ? trimSlash(state) : trimSlash(home) + "/.local/state") + "/omadows/desktop-icons.json";
+}
+
+// What an icon is remembered by: "files" and "trash" for the two built-ins, "name:" + the file name for the desktop folder's. The kind
+// is not in it, so a file that gets its executable bit (a launcher) keeps its place.
+function entryKey(entry) {
+  return entry.builtin ? String(entry.kind) : "name:" + String(entry.name);
+}
+
+// How many cells the area holds: {cols, rows}, at least one each.
+function gridFor(area, cell, margin) {
+  return { cols: Math.max(1, Math.floor((area.width - 2 * margin) / cell.width)), rows: rowsFor(area.height, cell.height, margin) };
+}
+
+function cellKey(col, row) { return col + "," + row; }
+
+// How many cells a drag of (dx, dy) pixels moves an icon.
+function dropDelta(dx, dy, cell) {
+  return { col: Math.round(dx / cell.width) || 0, row: Math.round(dy / cell.height) || 0 };
+}
+
+function inGrid(col, row, grid) {
+  return col >= 0 && row >= 0 && col < grid.cols && row < grid.rows;
+}
+
+// The first free cell in the automatic order (down a column, then the next one to the right). Never fails: past the last column
+// the order simply goes on, as the automatic layout does.
+function firstFree(taken, grid) {
+  for (var i = 0; ; i++) {
+    var col = Math.floor(i / grid.rows), row = i % grid.rows;
+    if (!taken[cellKey(col, row)]) return { col: col, row: row };
+  }
+}
+
+// The free cell of the grid nearest to `target` (which may be outside it: it is brought in first), by distance in cells, then the
+// higher one, then the one to the left. The first free cell in the automatic order when the grid is full.
+function nearestFree(target, taken, grid) {
+  var tc = Math.min(Math.max(target.col, 0), grid.cols - 1), tr = Math.min(Math.max(target.row, 0), grid.rows - 1);
+  var best = null, bestDist = 0;
+  for (var col = 0; col < grid.cols; col++) {
+    for (var row = 0; row < grid.rows; row++) {
+      if (taken[cellKey(col, row)]) continue;
+      var dist = (col - tc) * (col - tc) + (row - tr) * (row - tr);
+      if (best === null || dist < bestDist || (dist === bestDist && (row < best.row || (row === best.row && col < best.col)))) {
+        best = { col: col, row: row };
+        bestDist = dist;
+      }
+    }
+  }
+  return best || firstFree(taken, grid);
+}
+
+function storedCell(stored, key) {
+  var v = Object.prototype.hasOwnProperty.call(stored || {}, key) ? stored[key] : null;
+  return Array.isArray(v) && v.length === 2 ? { col: v[0], row: v[1] } : null;
+}
+
+// The cell of each of `keys` (in the same order). With `auto`, the automatic layout and nothing remembered is looked at. Else: an
+// icon whose remembered cell is in the grid and free takes it (the first of two with the same cell wins); then the others that
+// have a remembered cell take the nearest free one (a smaller screen, or a cell lost to another icon); then the ones with no
+// remembered cell take the first free cell in the automatic order. Two icons never share a cell.
+function arrange(keys, stored, auto, grid) {
+  var cells = [], taken = {}, i;
+  if (auto) {
+    for (i = 0; i < keys.length; i++) cells.push({ col: Math.floor(i / grid.rows), row: i % grid.rows });
+    return cells;
+  }
+  var want = keys.map(function (k) { return storedCell(stored, k); });
+  for (i = 0; i < keys.length; i++) {
+    var w = want[i];
+    if (w && inGrid(w.col, w.row, grid) && !taken[cellKey(w.col, w.row)]) { cells[i] = w; taken[cellKey(w.col, w.row)] = true; }
+  }
+  for (i = 0; i < keys.length; i++) {
+    if (cells[i] || !want[i]) continue;
+    cells[i] = nearestFree(want[i], taken, grid);
+    taken[cellKey(cells[i].col, cells[i].row)] = true;
+  }
+  for (i = 0; i < keys.length; i++) {
+    if (cells[i]) continue;
+    cells[i] = firstFree(taken, grid);
+    taken[cellKey(cells[i].col, cells[i].row)] = true;
+  }
+  return cells;
+}
+
+// Pixels of each cell: [{x, y, col, row}], the shape `hits` reads.
+function placeCells(cells, cell, margin) {
+  return cells.map(function (c) { return { x: margin + c.col * cell.width, y: margin + c.row * cell.height, col: c.col, row: c.row }; });
+}
+
+// The memory after the icons `movedKeys` were dropped `delta` ({col, row}) cells from where they sat (`placed`, the cell of each of
+// `keys` as drawn). The group keeps its shape and is held inside the grid; each moved icon takes its target cell, or the nearest free
+// one when another icon (one that did not move) has it. The icons that had no remembered cell are remembered where they are drawn,
+// so that moving one icon does not let a later change of the folder shuffle the others. null when nothing changed.
+function drop(stored, keys, placed, movedKeys, delta, grid) {
+  var moved = {}, taken = {}, i;
+  movedKeys.forEach(function (k) { moved[k] = true; });
+  var lo = { col: -Infinity, row: -Infinity }, hi = { col: Infinity, row: Infinity };
+  for (i = 0; i < keys.length; i++) {
+    if (moved[keys[i]]) {
+      lo.col = Math.max(lo.col, -placed[i].col); hi.col = Math.min(hi.col, grid.cols - 1 - placed[i].col);
+      lo.row = Math.max(lo.row, -placed[i].row); hi.row = Math.min(hi.row, grid.rows - 1 - placed[i].row);
+    } else taken[cellKey(placed[i].col, placed[i].row)] = true;
+  }
+  var dc = lo.col <= hi.col ? Math.min(Math.max(delta.col, lo.col), hi.col) : delta.col;
+  var dr = lo.row <= hi.row ? Math.min(Math.max(delta.row, lo.row), hi.row) : delta.row;
+  var next = {}, changed = false;
+  for (var key in stored) next[key] = stored[key];
+  for (i = 0; i < keys.length; i++) {
+    var k = keys[i], target;
+    if (moved[k]) {
+      target = { col: placed[i].col + dc, row: placed[i].row + dr };
+      if (!inGrid(target.col, target.row, grid) || taken[cellKey(target.col, target.row)]) target = nearestFree(target, taken, grid);
+      taken[cellKey(target.col, target.row)] = true;
+      var was = storedCell(stored, k);
+      if (!was || was.col !== target.col || was.row !== target.row) changed = true;
+      next[k] = [target.col, target.row];
+    } else if (!storedCell(stored, k)) {
+      next[k] = [placed[i].col, placed[i].row];
+      changed = true;
+    }
+  }
+  return changed ? next : null;
+}
+
+// Only the entries in `presentKeys` stay in the memory (what is gone from the desktop is forgotten when the file is written).
+function pruneStored(stored, presentKeys) {
+  var keep = {}, out = {};
+  presentKeys.forEach(function (k) { keep[k] = true; });
+  for (var key in stored) if (keep[key]) out[key] = stored[key];
+  return out;
+}
+
+// A renamed file keeps its place: the memory moves from the old key to the new one. `fallback` ({col, row} as drawn, or null) is
+// remembered for the new name when the old one had nothing. A new memory, or null when there is nothing to remember.
+function renameKey(stored, oldKey, newKey, fallback) {
+  var cell = storedCell(stored, oldKey) || fallback;
+  if (!cell || oldKey === newKey) return null;
+  var next = {};
+  for (var key in stored) if (key !== oldKey) next[key] = stored[key];
+  next[newKey] = [cell.col, cell.row];
+  return next;
+}
+
+function validCellNumber(n) { return typeof n === "number" && isFinite(n) && Math.floor(n) === n && n >= 0 && n <= MAX_CELL; }
+
+// The file's text -> { autoArrange, cells }. Anything wrong with it (not JSON, not an object, a bad entry) is ignored: a file that
+// cannot be read is as good as none, and the next write replaces it. An entry with a bad cell is dropped, the others kept.
+function parseState(text) {
+  var out = { autoArrange: false, cells: {} };
+  var data;
+  try { data = JSON.parse(String(text || "")); } catch (error) { return out; }
+  if (!data || typeof data !== "object" || Array.isArray(data)) return out;
+  out.autoArrange = data.autoArrange === true;
+  var cells = data.cells;
+  if (!cells || typeof cells !== "object" || Array.isArray(cells)) return out;
+  var keys = Object.keys(cells);
+  if (keys.length > MAX_STORED) return out;
+  keys.forEach(function (key) {
+    var v = cells[key];
+    if (Array.isArray(v) && v.length === 2 && validCellNumber(v[0]) && validCellNumber(v[1]) && (key === "files" || key === "trash" || /^name:./.test(key)))
+      out.cells[key] = [v[0], v[1]];
+  });
+  return out;
+}
+
+// { autoArrange, cells } -> the file's text, one entry to a line, keys in order (so that the file only changes when something did).
+function serializeState(autoArrange, stored) {
+  var lines = Object.keys(stored || {}).sort().map(function (key) {
+    return "  " + JSON.stringify(key) + ": [" + stored[key][0] + ", " + stored[key][1] + "]";
+  });
+  return "{\n \"version\": " + STATE_VERSION + ",\n \"autoArrange\": " + (autoArrange === true ? "true" : "false") + ",\n \"cells\": {" +
+    (lines.length > 0 ? "\n" + lines.join(",\n") + "\n " : "") + "}\n}\n";
+}
+
+// The selection when the left button goes down on `path`, and what it becomes when the button comes up without a drag ("onRelease",
+// null for no change). A press on an icon that is not selected selects it (Ctrl: adds it) at once. A press on one that already is
+// selected keeps the selection, so that the whole of it can be dragged; the click is settled on release (a plain click: only that
+// icon; Ctrl: it goes out of the selection), as Windows does.
+function pressSelection(selected, path, ctrl) {
   var has = selected.indexOf(path) >= 0;
-  if (!ctrl) return has && selected.length === 1 ? selected : [path];
-  return has ? selected.filter(function (p) { return p !== path; }) : selected.concat([path]);
+  if (!has) return { selected: ctrl ? selected.concat([path]) : [path], onRelease: null };
+  if (ctrl) return { selected: selected, onRelease: selected.filter(function (p) { return p !== path; }) };
+  return { selected: selected, onRelease: selected.length === 1 ? null : [path] };
 }
 
 // A click on an icon that is already part of a selection keeps it (the menu then acts on all of it); else it selects that icon.
@@ -365,9 +558,11 @@ function coversIcons(eventName, eventData) {
 
 // ---------------------------------------------------------------- menus
 
-// What a right-click offers. An item is { id, key } (key: its string in i18n/en.json), { separator: true }, or has `children`.
-function desktopMenu() {
+// What a right-click offers. An item is { id, key } (key: its string in i18n/en.json), { separator: true }, or has `children`; one
+// with a `checked` is a switch, drawn with a tick when it is on.
+function desktopMenu(autoArrange) {
   return [
+    { id: "auto-arrange", key: "menu.auto-arrange", checked: autoArrange === true },
     { id: "refresh", key: "menu.refresh" },
     { separator: true },
     { key: "menu.new", children: [{ id: "new-folder", key: "menu.new.folder" }] },
@@ -436,7 +631,10 @@ if (typeof module !== "undefined" && module.exports) {
   module.exports = {
     resolveDesktopDir: resolveDesktopDir, trashDir: trashDir, isSafePath: isSafePath, baseName: baseName, builtins: builtins,
     entryFor: entryFor, iconNames: iconNames, parseLauncher: parseLauncher, compareNames: compareNames, sortEntries: sortEntries,
-    rowsFor: rowsFor, layout: layout, hits: hits, clickSelection: clickSelection, menuSelection: menuSelection,
+    rowsFor: rowsFor, layout: layout, hits: hits, pressSelection: pressSelection, menuSelection: menuSelection,
+    stateFilePath: stateFilePath, entryKey: entryKey, gridFor: gridFor, dropDelta: dropDelta, nearestFree: nearestFree,
+    firstFree: firstFree, arrange: arrange, placeCells: placeCells, drop: drop, pruneStored: pruneStored, renameKey: renameKey,
+    parseState: parseState, serializeState: serializeState,
     primaryScreen: primaryScreen, reservedOf: reservedOf, uniqueName: uniqueName, validName: validName, desktopMenu: desktopMenu,
     iconMenu: iconMenu, argvFor: argvFor, NEW_FOLDER: NEW_FOLDER, themeFromGsettings: themeFromGsettings, iconThemes: iconThemes,
     parentOf: parentOf, desktopEntries: desktopEntries, sameEntries: sameEntries, trashHasEntries: trashHasEntries,

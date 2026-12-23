@@ -46,16 +46,52 @@ A **shell plugin** (`plugin-desktop/`, id `io.github.bmaltais.omadows-desktop`, 
 - **Icons go inside the room the bars leave** (`hyprctl -j monitors` → `reserved`, read again when a layer opens or closes), so none
   hides under the top bar or the taskbar.
 - **What is drawn**: `Files` (the home folder), `Trash`, then the entries of the desktop folder (folders first, names in natural order),
-  in a grid from the top left, down a column and then to the right (Windows' auto arrange). Labels under the icons, two lines at
+  in a grid from the top left, down a column and then to the right until you move them (below). Labels under the icons, two lines at
   most, white with a text shadow so they read on any wallpaper. Selection and the rubber band use the theme's accent; menus use the
   theme's popup colours, so `omadows` and `omadows-light` each get their own.
 - **The desktop folder** is what `xdg-user-dir DESKTOP` says, unless that is empty, not absolute or the home folder itself: then
   `~/Desktop`, which `New > Folder` creates when it is missing.
 - **Actions**: single click selects (Ctrl+click adds, a drag on the empty desktop draws a band), double click opens
   (`omarchy-launch-app -- gio open PATH`; an executable `.desktop` launcher `gio launch PATH`; every command is an argv list, never a shell string).
-  Right-click on empty desktop: Refresh, New > Folder, Open in Terminal, Personalize (`omarchy-menu summon appearance`). Right-click on
+  Right-click on empty desktop: Auto arrange icons (a switch), Refresh, New > Folder, Open in Terminal, Personalize (`omarchy-menu summon appearance`). Right-click on
   an icon: Open, Rename, Delete (`gio trash`, no confirmation, undoable from the trash). `New > Folder` makes "New folder" (or "New
   folder (2)"…) and puts it in rename mode with the name selected.
+- **Icons are dragged, and stay where they are put** (written 2026-12-23, as Windows does with "Auto arrange icons" off).
+  - *The drag.* Left button down on an icon and a move of 5 px or more (`DesktopIcon.dragThreshold`) is a drag; less is still a click. The drag
+    moves the whole selection when the icon is part of it, else just that icon. The icons stay where they are, dimmed, and a semi-transparent
+    copy of each (`DesktopIcon` with `ghost: true`, no mouse) follows the pointer. On release the icons snap by the cells the pointer moved
+    (`dropDelta`, rounded): a group keeps its shape and is stopped by the edge of the grid. A drag never selects anew, opens or renames:
+    a double click that turns into a drag opens nothing (the open waits for the button to come up, and only without a drag), and a press on
+    one icon of a selection keeps the selection (so all of it can be dragged) and settles on that icon only on release without a drag
+    (`pressSelection`). Dragging an icon onto a folder to move the file into it, and out to another application, are not done: a drag only
+    repositions.
+  - *Two icons never share a cell.* An icon dropped on a cell that another icon holds takes the **nearest free cell** (distance in cells; on a
+    tie the higher row, then the left one). The cell it came from counts as free, so a drop on a neighbour may bring it back where it was.
+    Files and Trash move like the others (they are entries; Files and Trash are never renamed or deleted).
+  - *Remembered per entry*, in `${XDG_STATE_HOME:-~/.local/state}/omadows/desktop-icons.json`, never in the desktop folder. The key is `files`,
+    `trash`, or `name:` + the file name (not the kind, so a `chmod +x` that makes a launcher keeps the place); the value is the cell
+    `[col, row]` (column 0 at the left edge, row 0 at the top):
+    ```json
+    { "version": 1, "autoArrange": false, "cells": { "files": [4, 1], "name:holiday.png": [0, 5] } }
+    ```
+    It is read once at start and written (a temporary file, then a rename: FileView's `atomicWrites`; the folder is made first) when an icon is
+    dropped, a file is renamed (it keeps its place under the new name) or Auto arrange is switched. Nothing is written otherwise, and
+    nothing is read from or written to the desktop folder. A file that is missing, not JSON, or not an object counts as none; an entry with a
+    bad cell is dropped and the others kept; the next write replaces what was wrong. Nothing in it can be an escape: the file holds numbers
+    and names, and the names are only compared.
+  - *Where an icon is drawn* is a function of the entries, the memory, the grid and the switch (`arrange`), recomputed at every change: an icon
+    with a remembered cell that is in the grid and free takes it; the others that have one take the nearest free cell (so a smaller
+    screen or a bar that grew re-fits icons **without forgetting** the stored cell: a bigger screen later brings them back); an icon with no
+    remembered cell (a new file) takes the first free cell in the automatic order (down a column, then to the right). More icons than cells
+    carry on past the last column, as the automatic layout always did. On a drop, the icons with no remembered cell are remembered where they
+    are drawn, so that moving one icon does not let a later change of the folder shuffle the others.
+  - *Forgetting.* At each write the memory keeps only the entries on the desktop now, and only while the desktop folder exists and its listing
+    is ready (a missing or still loading folder lists nothing, and that must not erase the memory). A file taken off the desktop and put back
+    later has therefore lost its place when something was written in between.
+  - *Auto arrange icons* (right-click on the empty desktop, a switch with a tick; default **off**, so free positioning, as Windows): on, the
+    icons are laid out automatically and dragging is off; the stored cells are kept untouched, and off again restores them. The choice is
+    in the same file (`autoArrange`). No sort options (name, type, date) were added.
+  - `./extras off desktop` and `./uninstall.sh` leave this file alone: it is the user's data.
 - **A `.desktop` file runs only when it is executable** (as GNOME and KDE do; `DesktopModel.entryFor` is the one rule). The folder model gives no
   mode, so the service runs `find -L DIR -maxdepth 1 -type f -name '*.desktop' -executable -print0` after each listing; those paths are
   launchers: shown under their `Name=` and `Icon=` and started with `gio launch`. Any other `.desktop` file is a plain file: its real name
@@ -86,7 +122,8 @@ A **shell plugin** (`plugin-desktop/`, id `io.github.bmaltais.omadows-desktop`, 
 - **Double click on the empty desktop still opens the wallpaper picker.** The Bottom layer lies over Omarchy's Background layer and
   takes its clicks, so the plugin passes that one on (the same `omarchy-shell shell summon` call).
 - **Pure logic in `DesktopModel.js`** (no Quickshell): desktop folder resolution, entries and their sort, icon names and the search for
-  them, the grid, the rubber band, the selection, "New folder" naming, name validity, the two menus, and every command's argv. It loads
+  them, the grid, where each icon sits and where a dropped one lands (`arrange`, `drop`, `nearestFree`), the state file's format
+  (`parseState`, `serializeState`, `pruneStored`), the rubber band, the selection, "New folder" naming, name validity, the two menus, and every command's argv. It loads
   in the shell and under Node (`tests/desktop_model.test.js`).
 - **Icons**: a launcher's own icon through `Quickshell.iconPath` (the shell's app icons), everything else found by name in the icon
   theme the desktop uses (GNOME's `icon-theme` setting, which Omarchy and `--appearance` keep, so the Win11 icons when `--appearance`
@@ -108,7 +145,10 @@ A **shell plugin** (`plugin-desktop/`, id `io.github.bmaltais.omadows-desktop`, 
 ## Limits (v0.1)
 
 - One monitor carries the icons; the others show the wallpaper only.
-- Icons are auto-arranged: no dragging them, no remembered positions, no sort or view options, no icon size choice.
+- Icons are dragged to a cell (see above): no free pixel positions, no sort or view options (name, type, date), no icon size choice, no icon
+  hint of where a drop will land, and Escape does not cancel a drag. The position of an icon taken off the desktop and put back is forgotten.
+- The icons sit on the leftmost monitor's grid only: the memory is one grid, not one per monitor or resolution (a smaller screen re-fits,
+  a bigger one restores; two different sizes in turn are not remembered separately).
 - No drag and drop of files onto the desktop, no copy and paste, no Empty Trash and no Restore (Trash opens the folder of trashed files in
   the file manager as a plain folder: `trash:///` has no handler here), no thumbnails; file icons come from the extension, not the content.
 - The keyboard works only in the rename field: no F2, Delete, Enter or arrows on icons, and Escape does not close a menu (a click outside does).
@@ -120,5 +160,6 @@ A **shell plugin** (`plugin-desktop/`, id `io.github.bmaltais.omadows-desktop`, 
   the check at the double click, and opens as a file.
 - A desktop folder deleted and made again while the shell runs is watched again only after Refresh.
 - Known rough edges from review, left as they are: menus near a screen edge, and a menu that stays open after a click on another monitor.
+- Dropping a file on a folder icon, and dragging a file out to another application, are not done.
 - Verified only in the nested test session (software rendering, scratch home); not on the real desktop, a real GPU, several monitors,
   StartBar's taskbar or a real Super+D.
