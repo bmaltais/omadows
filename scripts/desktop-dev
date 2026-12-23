@@ -1,0 +1,13 @@
+#!/usr/bin/env bash
+# The devkit's `dev` (omarchy-plugin-devkit), run for the desktop-icons plugin: a nested Hyprland and Omarchy shell out of reach
+# of your mouse and keyboard (the one allowed touch of the real Hyprland is its headless monitor). Always run it as
+#   OMARCHY_PATH=/usr/share/omarchy DEV_WATCH=0 QT_QPA_PLATFORMTHEME= scripts/desktop-dev up
+# (QT_QPA_PLATFORMTHEME= because qtengine makes Quickshell crash in the session; StartBar's devkit.conf does the same).
+# The session has a home of its own with a desktop folder of sample files (scripts/desktop-devkit.conf). Not run by scripts/check.
+# Set OMADOWS_DEVKIT to the kit's checkout if it is not at the default.
+here=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
+kit=${OMADOWS_DEVKIT:-$HOME/StartFS/github/omarchy-plugin-devkit}/bin/dev
+[[ -x $kit ]] || { echo "desktop-dev: no devkit at $kit (set OMADOWS_DEVKIT)" >&2; exit 1; }
+export DEVKIT_APP_ROOT=$here/plugin-desktop DEVKIT_CONF=$here/scripts/desktop-devkit.conf
+export OMARCHY_PATH=${OMARCHY_PATH_DEV:-/usr/share/omarchy} DEV_WATCH=${DEV_WATCH:-0} QT_QPA_PLATFORMTHEME=
+exec "$kit" "$@"

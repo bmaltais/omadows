@@ -24,14 +24,16 @@ done
 mkdir -p "$scratch/cfg"
 (cd "$root" && XDG_CONFIG_HOME="$scratch/cfg" XDG_STATE_HOME="$scratch/state" lua tests/omadows_test.lua) || failed=1
 
-# ---- the Alt+Tab plugin: its logic under Node, and Omarchy's own manifest check
+# ---- the Alt+Tab and desktop-icons plugins: their logic under Node, and Omarchy's own manifest check
 if command -v node >/dev/null; then
   node --test "$root/tests/" >"$scratch/node.out" 2>&1 || { cat "$scratch/node.out"; fail "plugin-switcher: node tests"; }
 else
-  echo "skip: node not found, plugin-switcher/SwitcherModel.js not tested"
+  echo "skip: node not found, plugin-switcher/SwitcherModel.js and plugin-desktop/DesktopModel.js not tested"
 fi
 if command -v omarchy-plugin-validate >/dev/null; then
-  omarchy-plugin-validate "$root/plugin-switcher" >"$scratch/validate.out" 2>&1 || { cat "$scratch/validate.out"; fail "plugin-switcher: omarchy plugin validate"; }
+  for plugin in plugin-switcher plugin-desktop; do
+    omarchy-plugin-validate "$root/$plugin" >"$scratch/validate.out" 2>&1 || { cat "$scratch/validate.out"; fail "$plugin: omarchy plugin validate"; }
+  done
 else
   echo "skip: omarchy-plugin-validate not found, manifest not validated"
 fi
@@ -56,7 +58,7 @@ for t in "$root"/themes/*/; do
 done
 
 # ---- no Microsoft assets or Segoe by name in what ships (README and CREDITS may say what is not used)
-if grep -rliE 'segoe' --exclude='*.jpg' "$root/lua" "$root/themes" "$root/install.sh" "$root/uninstall.sh" "$root/appearance" "$root/taskbar" "$root/plugin-switcher" | grep -q .; then
+if grep -rliE 'segoe' --exclude='*.jpg' "$root/lua" "$root/themes" "$root/install.sh" "$root/uninstall.sh" "$root/appearance" "$root/taskbar" "$root/plugin-switcher" "$root/plugin-desktop" | grep -q .; then
   fail "Segoe is named in what ships"
 fi
 
@@ -127,6 +129,7 @@ grep -qE '^background-opacity = 0\.9[0-9]*$' "$root/themes/omadows/ghostty.conf"
 "$root/tests/taskbar.sh" || failed=1
 "$root/tests/topbar.sh" || failed=1
 "$root/tests/switcher.sh" || failed=1
+"$root/tests/desktop.sh" || failed=1
 "$root/tests/taskview.sh" || failed=1
 "$root/tests/extras.sh" || failed=1
 "$root/tests/sounds.sh" || failed=1
@@ -136,7 +139,7 @@ command -v magick >/dev/null && { "$root/tests/accent.sh" || failed=1; }
 
 # ---- shell scripts
 if command -v shellcheck >/dev/null; then
-  shellcheck "$root/install.sh" "$root/uninstall.sh" "$root/extras" "$root/scripts/check" "$root/appearance/omadows-appearance" "$root/redress/omadows-redress" "$root/taskbar/omadows-taskbar" "$root/taskbar/omadows-topbar" "$root/sounds/omadows-sounds" "$root/scripts/switcher-dev" "$root/scripts/switcher-devkit.conf" "$root"/tests/*.sh || failed=1
+  shellcheck "$root/install.sh" "$root/uninstall.sh" "$root/extras" "$root/scripts/check" "$root/appearance/omadows-appearance" "$root/redress/omadows-redress" "$root/taskbar/omadows-taskbar" "$root/taskbar/omadows-topbar" "$root/sounds/omadows-sounds" "$root/scripts/switcher-dev" "$root/scripts/switcher-devkit.conf" "$root/scripts/desktop-dev" "$root/scripts/desktop-devkit.conf" "$root"/tests/*.sh || failed=1
 fi
 
 ((failed == 0)) && echo "check: ok" || echo "check: FAILED"

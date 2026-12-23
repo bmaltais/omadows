@@ -33,6 +33,8 @@ omadows uses no Microsoft wallpaper, font, icon, sound or logo; the name only sa
 - **Win+Tab** (opt-in, `--taskview`): a Windows 11-style Task View, every window of the monitor as a tile grouped by
   workspace. It is the shell plugin [omaview](https://github.com/bmaltais/omaview), a separate repo that `--taskview`
   fetches. See [Win+Tab](#wintab).
+- **Desktop icons** (opt-in, `--desktop`): Files, Trash and the files of your desktop folder on the desktop, and a Windows 11-style
+  right-click menu (New folder, Open in Terminal, Refresh, Personalize). See [Desktop icons](#desktop-icons).
 - **Accent from the wallpaper** (a command, `./accent`): the accent colour follows the wallpaper, as Windows' automatic
   accent does. See [Accent](#accent).
 - **Notifications** (with the look): Omarchy's notification cards in a Windows 11 toast's colours: a Fluent card surface
@@ -46,7 +48,7 @@ omadows uses no Microsoft wallpaper, font, icon, sound or logo; the name only sa
 ```bash
 git clone <this repo>
 cd omadows
-./install.sh --floating --appearance --taskbar --topbar --switcher --taskview   # all are opt-in (add --sounds for notification sounds); without them nothing else of yours is changed
+./install.sh --floating --appearance --taskbar --topbar --switcher --taskview   # all are opt-in (add --sounds for notification sounds, --desktop for desktop icons); without them nothing else of yours is changed
 ```
 
 `--floating` makes windows float by default, as in Windows: titlebars, dragging and snapping only apply to
@@ -54,7 +56,7 @@ floating windows. It sets Omarchy's default workspace layout (Appearance > Works
 puts the earlier one back. Workspaces with windows on them keep their current layout.
 
 `--appearance` is described under [Inside apps](#inside-apps), `--taskbar` under [Taskbar](#taskbar), `--topbar` under
-[Top bar](#top-bar), `--switcher` under [Alt+Tab](#alttab), `--taskview` under [Win+Tab](#wintab).
+[Top bar](#top-bar), `--switcher` under [Alt+Tab](#alttab), `--taskview` under [Win+Tab](#wintab), `--desktop` under [Desktop icons](#desktop-icons).
 
 It copies `omadows` and `omadows-light` into `~/.config/omarchy/themes/`, and refuses to overwrite a folder of
 that name that it did not make. It does not switch theme. Do that with:
@@ -334,6 +336,27 @@ The keys go with the look.
 **Move the pin.** Read omaview's new commit, put its hash in `taskview/omaview.conf`, run `scripts/check`.
 `OMADOWS_TASKVIEW_CONF` points at another pins file (a local repository as the URL); the tests use it, with no network.
 
+## Desktop icons
+
+`./install.sh --desktop` (or `./extras on desktop`) installs and enables the shell plugin `plugin-desktop/`. It is live at once, no
+theme reload. `./extras off desktop` or `./uninstall.sh` disables and removes it (a folder of that id that is not ours is never touched).
+
+- **Where**: on the leftmost monitor (then the topmost), whatever has the focus; inside the room the bars leave. The icons are on the
+  layer-shell Bottom layer, between the wallpaper and the windows: a window covers them, a click on a window never reaches them, and Show
+  desktop (Super+D with StartBar) leaves them in place. The plugin takes no keyboard focus except while you type a new name.
+- **What**: `Files` (your home folder), `Trash`, then the files of the desktop folder (`xdg-user-dir DESKTOP`; where that is your home
+  folder, Omarchy's default, `~/Desktop` instead, made by New > Folder when it is missing), folders first, in a grid down the left edge
+  and then to the right. Icons come from the icon theme the desktop uses (the Win11 icons with `--appearance`).
+- **Mouse**: click selects, Ctrl+click adds, a drag on the empty desktop selects what it touches, double click opens (a `.desktop` file
+  is launched). A double click on the empty desktop still opens Omarchy's wallpaper picker.
+- **Right click** on the empty desktop: Refresh, New > Folder (a "New folder" you name at once), Open in Terminal, Personalize
+  (Omarchy's Appearance menu). On an icon: Open, Rename, Delete (to the trash, without asking).
+- Colours follow the theme (`omadows` and `omadows-light`); labels are white with a shadow, as on Windows.
+
+The design, what was researched and rejected, and the limits (no drag of icons, no keyboard on icons, a double *right* click no longer
+opens the theme picker, one monitor) are in [docs/desktop-icons.md](docs/desktop-icons.md). To look at it without touching your desktop:
+`scripts/desktop-dev up` (the devkit's nested session with a scratch home and sample files; see the script's header).
+
 ## Inside apps
 
 `./install.sh --appearance` (it needs `curl`, `tar`, `unzip` and `gtk-update-icon-cache`) fetches four things
@@ -562,7 +585,7 @@ The flags are the same extras that `./extras` turns on and off one by one, witho
 folders:
 
 ```bash
-./extras on floating taskbar      # or: appearance, topbar, switcher, taskview, sounds, redress, all
+./extras on floating taskbar      # or: appearance, topbar, switcher, taskview, desktop, sounds, redress, all
 ./extras off taskbar              # each puts its own earlier values back (omalook remembers your tweaks per look, see Taskbar)
 ./extras keys [NAME...]           # the StartBar keys the named extras set, as JSON (omalook reads it)
 ./extras status                   # one line per extra: "NAME off", "NAME on ours" or "NAME on"
@@ -616,8 +639,8 @@ the theme), but never switched on or off by omadows. `lua/omadows_keys.lua` hold
 `scripts/check` runs in a few seconds and needs no compositor: Lua syntax, unit tests of both Lua modules against
 a mock of Hyprland, palette and contrast checks, the accent colour logic on small ImageMagick pictures (`tests/accent_test.py`) and `./accent` in scratch homes with a stub refresh, `./dress` (its colour rules in `tests/dress_test.py`; the command in scratch homes on fixture themes: odd palettes, refusals, a symlinked wallpaper, source Lua that must not be carried, idempotence), that the themes ship no wallpapers, the terminal files against Omarchy's own
 templates, and install / reinstall / refuse-foreign / uninstall in scratch homes, `--appearance` included (fake
-pinned archives, a stub `gsettings`, `curl` and `hyprctl`; no network) and `--taskbar` and `--topbar` (a fixture `shell.json`) and `--switcher` (stub `omarchy` and `omarchy-shell`), `--redress` (the hook driven as Omarchy runs it, stub `omarchy-theme-set`, real `./dress`), `--sounds` (a stub `systemctl`, then the listener on a private session bus with stub players: no real bus, no sound), the toast file rendered by Omarchy's own template step, the Alt+Tab keys against the mock
-and the switcher's logic under Node (`tests/switcher_model.test.js`). It never touches your real `~/.config`,
+pinned archives, a stub `gsettings`, `curl` and `hyprctl`; no network) and `--taskbar` and `--topbar` (a fixture `shell.json`) and `--switcher` and `--desktop` (stub `omarchy` and `omarchy-shell`), `--redress` (the hook driven as Omarchy runs it, stub `omarchy-theme-set`, real `./dress`), `--sounds` (a stub `systemctl`, then the listener on a private session bus with stub players: no real bus, no sound), the toast file rendered by Omarchy's own template step, the Alt+Tab keys against the mock
+and the switcher's and the desktop icons' logic under Node (`tests/switcher_model.test.js`, `tests/desktop_model.test.js`). It never touches your real `~/.config`,
 `~/.local` or settings. What it cannot show is how the result looks on a real desktop, or that a tap of Super fires the Start menu there.
 
 `scripts/switcher-dev` runs the Alt+Tab plugin in the devkit's nested test session
@@ -625,7 +648,9 @@ and the switcher's logic under Node (`tests/switcher_model.test.js`). It never t
 mouse and keyboard): `OMARCHY_PATH=/usr/share/omarchy scripts/switcher-dev up`, `run foot -a foot sleep 600` for windows, then
 `sync SESSION N H V FINAL` sends the plugin the message a key would, `shot FILE` takes a picture, `layout` says where the tiles are, `down`
 ends it (`SWITCHER_THEME=omadows-light` for the light palette). The session has a bare Hyprland config, so the Lua keys
-cannot be driven there; see CREDITS.md and the handoff notes for what was and was not proven.
+cannot be driven there; see CREDITS.md and the handoff notes for what was and was not proven. `scripts/desktop-dev` does the same for
+the desktop icons, with a scratch home that has a desktop folder of sample files (`DESKTOP_THEME=omadows-light`, `DESKTOP_FIXTURE=home|none`;
+`dev state` says where each icon and menu row is, `dev dclick X Y` double clicks).
 
 ## Licence
 
