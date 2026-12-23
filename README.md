@@ -34,7 +34,8 @@ omadows uses no Microsoft wallpaper, font, icon, sound or logo; the name only sa
   workspace. It is the shell plugin [omaview](https://github.com/bmaltais/omaview), a separate repo that `--taskview`
   fetches. See [Win+Tab](#wintab).
 - **Desktop icons** (opt-in, `--desktop`): Files, Trash and the files of your desktop folder on the desktop, and a Windows 11-style
-  right-click menu (New folder, Open in Terminal, Refresh, Personalize). See [Desktop icons](#desktop-icons).
+  right-click menu (New folder, Open in Terminal, Refresh, Auto arrange icons, Personalize), and icons you can drag to where you want
+  them. See [Desktop icons](#desktop-icons).
 - **Accent from the wallpaper** (a command, `./accent`): the accent colour follows the wallpaper, as Windows' automatic
   accent does. See [Accent](#accent).
 - **Notifications** (with the look): Omarchy's notification cards in a Windows 11 toast's colours: a Fluent card surface
@@ -348,13 +349,17 @@ theme reload. `./extras off desktop` or `./uninstall.sh` disables and removes it
   folder, Omarchy's default, `~/Desktop` instead, made by New > Folder when it is missing), folders first, in a grid down the left edge
   and then to the right. Icons come from the icon theme the desktop uses (the Win11 icons with `--appearance`).
 - **Mouse**: click selects, Ctrl+click adds, a drag on the empty desktop selects what it touches, double click opens (a `.desktop` file
-  is launched). A double click on the empty desktop still opens Omarchy's wallpaper picker.
-- **Right click** on the empty desktop: Refresh, New > Folder (a "New folder" you name at once), Open in Terminal, Personalize
+  is launched). **Drag an icon** (or the whole selection) to move it: it snaps to the nearest grid cell, and an icon dropped on a taken
+  cell goes to the nearest free one. Places are remembered (including Files and Trash) in
+  `~/.local/state/omadows/desktop-icons.json` (`$XDG_STATE_HOME` if set), a file of yours that `./extras off desktop` and `uninstall.sh` leave
+  alone. A double click on the empty desktop still opens Omarchy's wallpaper picker.
+- **Right click** on the empty desktop: Auto arrange icons (a switch, off by default: on lays the icons out automatically, ignores the
+  remembered places and turns dragging off), Refresh, New > Folder (a "New folder" you name at once), Open in Terminal, Personalize
   (Omarchy's Appearance menu). On an icon: Open, Rename, Delete (to the trash, without asking).
 - Colours follow the theme (`omadows` and `omadows-light`); labels are white with a shadow, as on Windows.
 
-The design, what was researched and rejected, and the limits (no drag of icons, no keyboard on icons, a double *right* click no longer
-opens the theme picker, one monitor) are in [docs/desktop-icons.md](docs/desktop-icons.md). To look at it without touching your desktop:
+The design, what was researched and rejected, and the limits (no keyboard on icons, no dropping a file on a folder icon, a double *right* click
+no longer opens the theme picker, one monitor) are in [docs/desktop-icons.md](docs/desktop-icons.md). To look at it without touching your desktop:
 `scripts/desktop-dev up` (the devkit's nested session with a scratch home and sample files; see the script's header).
 
 ## Inside apps

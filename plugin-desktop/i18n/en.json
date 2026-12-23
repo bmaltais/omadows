@@ -1,6 +1,7 @@
 {
   "entry.files": "Files",
   "entry.trash": "Trash",
+  "menu.auto-arrange": "Auto arrange icons",
   "menu.refresh": "Refresh",
   "menu.new": "New",
   "menu.new.folder": "Folder",

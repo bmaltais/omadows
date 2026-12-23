@@ -83,13 +83,163 @@ test("a dragged rectangle selects the icons it touches, dragged in any direction
   assert.deepEqual(m.hits(pos, cell, { x: 90, y: 0, width: 5, height: 5 }), [3]);
 });
 
-test("selection: a click selects one, Ctrl toggles, a click inside a selection keeps it for the menu", () => {
-  assert.deepEqual(m.clickSelection([], "a", false), ["a"]);
-  assert.deepEqual(m.clickSelection(["a", "b"], "c", false), ["c"]);
-  assert.deepEqual(m.clickSelection(["a"], "b", true), ["a", "b"]);
-  assert.deepEqual(m.clickSelection(["a", "b"], "a", true), ["b"]);
+test("selection: a press selects, Ctrl adds, a press inside a selection keeps it until the button comes up", () => {
+  assert.deepEqual(m.pressSelection([], "a", false), { selected: ["a"], onRelease: null });
+  assert.deepEqual(m.pressSelection(["a", "b"], "c", false), { selected: ["c"], onRelease: null });
+  assert.deepEqual(m.pressSelection(["a"], "b", true), { selected: ["a", "b"], onRelease: null });
+  // on a selected icon: the whole selection can still be dragged; a click that is not a drag settles it on release
+  assert.deepEqual(m.pressSelection(["a", "b"], "a", false), { selected: ["a", "b"], onRelease: ["a"] });
+  assert.deepEqual(m.pressSelection(["a"], "a", false), { selected: ["a"], onRelease: null });
+  assert.deepEqual(m.pressSelection(["a", "b"], "a", true), { selected: ["a", "b"], onRelease: ["b"] });
   assert.deepEqual(m.menuSelection(["a", "b"], "b"), ["a", "b"]);
   assert.deepEqual(m.menuSelection(["a", "b"], "c"), ["c"]);
+});
+
+// ---- where the icons sit, and dragging them
+
+const cell = { width: 90, height: 100 };
+const grid = { cols: 4, rows: 3 };   // 12 cells
+const at = (col, row) => ({ col, row });
+
+test("the state file lives under the user's state folder, never the desktop's", () => {
+  assert.equal(m.stateFilePath("/home/a", ""), "/home/a/.local/state/omadows/desktop-icons.json");
+  assert.equal(m.stateFilePath("/home/a/", undefined), "/home/a/.local/state/omadows/desktop-icons.json");
+  assert.equal(m.stateFilePath("/home/a", "/s/"), "/s/omadows/desktop-icons.json");
+  assert.equal(m.stateFilePath("/home/a", "relative"), "/home/a/.local/state/omadows/desktop-icons.json");
+});
+
+test("an icon is remembered by its name, the two built-ins by their kind", () => {
+  const [files, trash] = m.builtins("/home/a", "/t", false);
+  assert.deepEqual([m.entryKey(files), m.entryKey(trash)], ["files", "trash"]);
+  assert.equal(m.entryKey(m.entryFor({ name: "a.txt", path: "/d/a.txt", isDir: false })), "name:a.txt");
+  assert.equal(m.entryKey(m.entryFor({ name: "a.desktop", path: "/d/a.desktop", isDir: false, executable: true })), "name:a.desktop");
+  assert.equal(m.entryKey(m.entryFor({ name: "a.desktop", path: "/d/a.desktop", isDir: false })), "name:a.desktop", "a chmod keeps the place");
+  // a file named like a built-in is not one
+  assert.equal(m.entryKey(m.entryFor({ name: "files", path: "/d/files", isDir: true })), "name:files");
+});
+
+test("the grid holds as many cells as the area has room for, at least one", () => {
+  assert.deepEqual(m.gridFor({ width: 800, height: 300 }, cell, 10), { cols: 8, rows: 2 });
+  assert.deepEqual(m.gridFor({ width: 5, height: 5 }, cell, 10), { cols: 1, rows: 1 });
+  assert.deepEqual(m.dropDelta(100, -30, cell), at(1, 0));
+  assert.deepEqual(m.dropDelta(44, 51, cell), at(0, 1));
+  assert.deepEqual(m.dropDelta(-46, -49, cell), at(-1, 0));
+});
+
+test("arrange: free positions, or the automatic order with auto arrange", () => {
+  const keys = ["a", "b", "c", "d"];
+  // nothing remembered: the automatic order (down, then right), the same as layout()
+  assert.deepEqual(m.arrange(keys, {}, false, grid), [at(0, 0), at(0, 1), at(0, 2), at(1, 0)]);
+  // remembered cells are used, the others take the first free cell in the automatic order
+  assert.deepEqual(m.arrange(keys, { b: [3, 2], c: [0, 0] }, false, grid), [at(0, 1), at(3, 2), at(0, 0), at(0, 2)]);
+  // auto arrange ignores the memory
+  assert.deepEqual(m.arrange(keys, { b: [3, 2], c: [0, 0] }, true, grid), [at(0, 0), at(0, 1), at(0, 2), at(1, 0)]);
+  assert.deepEqual(m.placeCells([at(1, 2)], cell, 10), [{ x: 100, y: 210, col: 1, row: 2 }]);
+  assert.deepEqual(m.placeCells(m.arrange(keys, {}, true, grid), cell, 0).map((p) => [p.x, p.y]), m.layout(4, { width: 360, height: 300 }, cell, 0).map((p) => [p.x, p.y]));
+});
+
+test("arrange: two icons never share a cell", () => {
+  // the same remembered cell twice (an edited file): the first keeps it, the other takes the nearest free one
+  const cells = m.arrange(["a", "b"], { a: [1, 1], b: [1, 1] }, false, grid);
+  assert.deepEqual(cells[0], at(1, 1));
+  assert.deepEqual(cells[1], at(1, 0), "nearest free: same distance up, down, left, right -> the higher one");
+  const all = m.arrange(["a", "b", "c", "d", "e", "f"], { a: [0, 0], b: [0, 0], c: [0, 0], d: [0, 0], e: [0, 0], f: [0, 0] }, false, grid);
+  assert.equal(new Set(all.map((c) => c.col + "," + c.row)).size, 6);
+});
+
+test("arrange: a smaller screen re-fits what no longer fits, and the memory is not touched", () => {
+  const stored = { a: [5, 0], b: [0, 0], c: [4, 2] };
+  const small = m.arrange(["a", "b", "c"], stored, false, { cols: 2, rows: 3 });
+  assert.deepEqual(small, [at(1, 0), at(0, 0), at(1, 2)], "a and c are the nearest free in-range cells; b is not displaced");
+  assert.deepEqual(stored, { a: [5, 0], b: [0, 0], c: [4, 2] }, "the stored values are kept");
+  // a bigger screen later restores them
+  assert.deepEqual(m.arrange(["a", "b", "c"], stored, false, { cols: 8, rows: 3 }), [at(5, 0), at(0, 0), at(4, 2)]);
+  // an icon with an in-range cell is never displaced by one that only wants it after a re-fit
+  assert.deepEqual(m.arrange(["a", "b"], { a: [9, 0], b: [1, 0] }, false, { cols: 2, rows: 1 }), [at(0, 0), at(1, 0)]);
+});
+
+test("arrange: more icons than cells goes on past the last column", () => {
+  const cells = m.arrange(["a", "b", "c"], { a: [0, 0] }, false, { cols: 1, rows: 2 });
+  assert.deepEqual(cells, [at(0, 0), at(0, 1), at(1, 0)]);
+  assert.deepEqual(m.nearestFree(at(0, 0), { "0,0": true, "0,1": true }, { cols: 1, rows: 2 }), at(1, 0));
+});
+
+test("nearestFree: by distance in cells, a target outside the grid is brought in first", () => {
+  assert.deepEqual(m.nearestFree(at(1, 1), {}, grid), at(1, 1));
+  assert.deepEqual(m.nearestFree(at(1, 1), { "1,1": true }, grid), at(1, 0));
+  assert.deepEqual(m.nearestFree(at(1, 1), { "1,1": true, "1,0": true }, grid), at(0, 1), "same distance: the higher row first, then the left");
+  assert.deepEqual(m.nearestFree(at(9, -4), {}, grid), at(3, 0));
+  assert.deepEqual(m.nearestFree(at(0, 0), { "0,0": true, "0,1": true, "1,0": true }, grid), at(1, 1));
+  assert.deepEqual(m.firstFree({ "0,0": true, "0,1": true, "0,2": true }, grid), at(1, 0));
+});
+
+test("drop: one icon to an empty cell, the others where they were drawn are remembered", () => {
+  const keys = ["a", "b", "c"], placed = [at(0, 0), at(0, 1), at(0, 2)];
+  const next = m.drop({}, keys, placed, ["a"], at(2, 1), grid);
+  assert.deepEqual(next, { a: [2, 1], b: [0, 1], c: [0, 2] });
+  // nothing moved, nothing remembered before: still a change (the others are remembered)... but a second identical drop is none
+  assert.equal(m.drop(next, keys, placed.map((_, i) => at(...next[keys[i]])), ["a"], at(0, 0), grid), null);
+});
+
+test("drop: onto an occupied cell, the dropped icon takes the nearest free cell", () => {
+  const keys = ["a", "b", "c"], placed = [at(0, 0), at(2, 1), at(1, 1)];
+  const stored = { a: [0, 0], b: [2, 1], c: [1, 1] };
+  // a is dropped on b (2,1): the nearest free cells are (2,0) and (3,1) and (2,2) at distance 1 -> the higher one, (2,0)
+  const next = m.drop(stored, keys, placed, ["a"], at(2, 1), grid);
+  assert.deepEqual(next.a, [2, 0]);
+  assert.deepEqual([next.b, next.c], [[2, 1], [1, 1]], "the others do not move");
+  // the cell it came from counts as free: dropped one cell onto a neighbour, it may come back to where it was (no change at all)
+  assert.equal(m.drop({ a: [0, 0], b: [1, 0] }, ["a", "b"], [at(0, 0), at(1, 0)], ["a"], at(1, 0), grid), null);
+  assert.equal(m.drop({ a: [0, 0], b: [1, 0] }, ["a", "b"], [at(0, 0), at(1, 0)], ["a"], at(0, 0), grid), null, "dropped where it was: no change");
+});
+
+test("drop: the selection moves as a group and keeps its shape, inside the grid", () => {
+  const keys = ["a", "b", "c", "d"], placed = [at(0, 0), at(0, 1), at(2, 0), at(2, 2)];
+  const stored = { a: [0, 0], b: [0, 1], c: [2, 0], d: [2, 2] };
+  const next = m.drop(stored, keys, placed, ["a", "b"], at(1, 1), grid);
+  assert.deepEqual([next.a, next.b], [[1, 1], [1, 2]]);
+  // dropped far beyond the edge: the group is stopped by it, not squeezed
+  const edge = m.drop(stored, keys, placed, ["a", "b"], at(9, 9), grid);
+  assert.deepEqual([edge.a, edge.b], [[3, 1], [3, 2]]);
+  assert.deepEqual(m.drop(stored, keys, placed, ["a", "b"], at(-5, -5), grid), null, "already at the top left");
+  // a group onto occupied cells: a member that finds its cell taken goes to the nearest free one; no two share a cell
+  const onto = m.drop(stored, keys, placed, ["a", "b"], at(2, 0), grid);
+  assert.deepEqual(onto.c, [2, 0]);
+  assert.deepEqual(onto.a, [1, 0], "(2,0) is c's: of the free cells next to it, the higher row, then the left one");
+  assert.equal(new Set(keys.map((k) => onto[k].join(","))).size, 4);
+});
+
+test("renameKey: a renamed file keeps its place", () => {
+  assert.deepEqual(m.renameKey({ "name:a": [2, 1], x: [0, 0] }, "name:a", "name:b", null), { "name:b": [2, 1], x: [0, 0] });
+  assert.deepEqual(m.renameKey({}, "name:a", "name:b", at(3, 3)), { "name:b": [3, 3] }, "a place never remembered is remembered now");
+  assert.equal(m.renameKey({}, "name:a", "name:b", null), null, "nothing to carry");
+  assert.equal(m.renameKey({ "name:a": [1, 1] }, "name:a", "name:a", null), null);
+});
+
+test("pruneStored: what is gone from the desktop is forgotten", () => {
+  assert.deepEqual(m.pruneStored({ files: [0, 0], "name:a": [1, 1], "name:gone": [2, 2] }, ["files", "name:a", "trash"]), { files: [0, 0], "name:a": [1, 1] });
+  assert.deepEqual(m.pruneStored({ a: [0, 0] }, []), {});
+});
+
+test("the state file: round trip, sorted, and every kind of bad file is ignored", () => {
+  const text = m.serializeState(true, { "name:b": [1, 2], files: [0, 0] });
+  assert.deepEqual(JSON.parse(text), { version: 1, autoArrange: true, cells: { files: [0, 0], "name:b": [1, 2] } });
+  assert.ok(text.endsWith("\n"));
+  assert.ok(text.indexOf('"files"') < text.indexOf('"name:b"'), "keys sorted");
+  assert.deepEqual(m.parseState(text), { autoArrange: true, cells: { files: [0, 0], "name:b": [1, 2] } });
+  const none = { autoArrange: false, cells: {} };
+  for (const bad of ["", "not json", "null", "[]", "42", '"x"', "{", '{"cells": 5}', '{"cells": []}', undefined, null, "\u0000"]) assert.deepEqual(m.parseState(bad), none, String(bad));
+  assert.deepEqual(m.parseState('{"autoArrange": "yes", "cells": {}}'), none, "only true switches it on");
+  // a bad entry is dropped, the good ones kept; keys that no icon could have are dropped
+  const mixed = m.parseState(JSON.stringify({ cells: {
+    files: [1, 2], trash: [-1, 0], "name:a": [1.5, 0], "name:b": [1], "name:c": ["1", 2], "name:d": [1e9, 0], "name:e": [0, 0, 0], "name:ok": [4, 5],
+    "": [0, 0], "name:": [0, 0], "__proto__": [0, 0], other: [0, 0] } }));
+  assert.deepEqual(mixed.cells, { files: [1, 2], "name:ok": [4, 5] });
+  assert.equal(Object.getPrototypeOf(mixed.cells), Object.prototype);
+  // a file with a huge number of entries is not ours
+  const huge = {};
+  for (let i = 0; i < 6000; i++) huge["name:" + i] = [0, 0];
+  assert.deepEqual(m.parseState(JSON.stringify({ cells: huge })), none);
 });
 
 test("the icons go on the leftmost monitor, then the topmost, whatever has the focus", () => {
@@ -121,11 +271,15 @@ test("a name a file can have", () => {
 });
 
 test("the right-click menu of the empty desktop", () => {
-  const menu = m.desktopMenu();
+  const menu = m.desktopMenu(false);
   const ids = [];
   for (const item of menu) { if (item.id) ids.push(item.id); for (const c of item.children || []) ids.push(c.id); }
-  assert.deepEqual(ids, ["refresh", "new-folder", "terminal", "personalize"]);
+  assert.deepEqual(ids, ["auto-arrange", "refresh", "new-folder", "terminal", "personalize"]);
   assert.ok(menu.every((i) => i.separator || i.key), "every item has a string key");
+  // "Auto arrange icons" is the one switch, and shows how it stands
+  assert.deepEqual(menu.filter((i) => "checked" in i).map((i) => [i.id, i.checked]), [["auto-arrange", false]]);
+  assert.equal(m.desktopMenu(true)[0].checked, true);
+  assert.equal(m.desktopMenu()[0].checked, false);
 });
 
 test("the right-click menu of an icon", () => {
