@@ -579,7 +579,8 @@ test("dropAction: only a folder of the desktop and the Trash take a drop; anythi
   const photos = real("Photos", true), a = real("a.txt"), b = real("b.txt"), app = m.entryFor({ name: "x.desktop", path: `${D}/x.desktop`, isDir: false, executable: true });
   const entries = [filesEntry, trashEntry, photos, a, b, app];
   const cells = entries.map((_, i) => at(0, i));
-  const onto = (i, moved) => m.dropAction(entries, cells, moved, cells[i] || at(5, 5));
+  const big = { cols: 6, rows: 8 };
+  const onto = (i, moved) => m.dropAction(entries, cells, moved, cells[i] || at(5, 5), big);
   assert.deepEqual(onto(2, [a]), { kind: "into", target: photos, items: [a] });
   assert.deepEqual(onto(2, [a, b]), { kind: "into", target: photos, items: [a, b] }, "the whole selection");
   assert.deepEqual(onto(1, [a, b]), { kind: "trash", items: [a, b] });
@@ -588,7 +589,7 @@ test("dropAction: only a folder of the desktop and the Trash take a drop; anythi
   assert.deepEqual(onto(5, [a]), { kind: "place" }, "a launcher");
   assert.deepEqual(onto(9, [a]), { kind: "place" }, "an empty cell");
   assert.deepEqual(onto(3, [a]), { kind: "place" }, "one of the dragged icons: where it came from");
-  assert.deepEqual(m.dropAction(entries, cells, [a], at(-1, -1)), { kind: "place" }, "off the grid");
+  assert.deepEqual(m.dropAction(entries, cells, [a], at(-1, -1), big), { kind: "place" }, "off the grid");
   // the folder itself dragged onto its own cell, or in a selection with a file: it is not a target for itself, and never moves into itself
   assert.deepEqual(onto(2, [photos]), { kind: "place" });
   assert.deepEqual(onto(2, [photos, a]), { kind: "place" }, "the target is one of the dragged: a reposition");
@@ -599,7 +600,54 @@ test("dropAction: only a folder of the desktop and the Trash take a drop; anythi
   assert.deepEqual(onto(1, [filesEntry]), { kind: "none" });
   // a folder dropped onto a folder that lies inside it is refused (cannot happen with desktop icons, but the rule is the model's)
   const inner = m.entryFor({ name: "Sub", path: `${D}/Photos/Sub`, isDir: true });
-  assert.deepEqual(m.dropAction([photos, inner], [at(0, 0), at(1, 0)], [photos], at(1, 0)), { kind: "none" });
+  assert.deepEqual(m.dropAction([photos, inner], [at(0, 0), at(1, 0)], [photos], at(1, 0), big), { kind: "none" });
+});
+
+test("dropAction: only what is visible takes a drop (overflow icons, a pointer past the edge)", () => {
+  // 2 columns x 2 rows = 4 visible cells; 6 icons: the last two carry on in column 2, past the screen
+  const g = { cols: 2, rows: 2 };
+  const photos = real("Photos", true), a = real("a.txt"), b = real("b.txt"), hidden = real("Hidden", true);
+  const entries = [filesEntry, trashEntry, a, b, photos, hidden];
+  const keys = entries.map(m.entryKey);
+  const cells = m.arrange(keys, {}, false, g);
+  assert.deepEqual(cells[4], at(2, 0), "Photos is in the overflow, off the screen");
+  assert.deepEqual(cells[5], at(2, 1));
+  // a pointer past the right edge (a monitor to the right: the surface keeps getting the pointer) lands on the overflow cell of a folder
+  assert.deepEqual(m.dropAction(entries, cells, [a], at(2, 0), g), { kind: "place" }, "the folder is not on screen: no move");
+  assert.deepEqual(m.dropAction(entries, cells, [a], at(2, 1), g), { kind: "place" });
+  assert.deepEqual(m.dropAction(entries, cells, [a], at(40, 0), g), { kind: "place" }, "far past the edge");
+  assert.deepEqual(m.dropAction(entries, cells, [a], at(0, 9), g), { kind: "place" }, "past the bottom");
+  assert.deepEqual(m.dropAction(entries, cells, [a], at(-3, 0), g), { kind: "place" }, "past the left edge");
+  // the same drop with the folder on screen still moves, and the Trash too
+  const shown = [filesEntry, trashEntry, photos, a];
+  const shownCells = m.arrange(shown.map(m.entryKey), {}, false, g);
+  assert.equal(m.dropAction(shown, shownCells, [a], shownCells[2], g).kind, "into");
+  assert.equal(m.dropAction(shown, shownCells, [a], shownCells[1], g).kind, "trash");
+  assert.deepEqual(m.dropAction(shown, shownCells, [a], shownCells[2], undefined), { kind: "place" }, "no grid, nothing is visible");
+  // a plan for such a drop is a plain landing inside the grid
+  const plan = m.planDrop(entries, keys, cells, [a], at(2, 0), at(2, 0), g);
+  assert.equal(plan.action.kind, "place");
+  const land = plan.landing["name:a.txt"];
+  assert.ok(m.inGrid(land.col, land.row, g), "the hint is never drawn off screen");
+  // the other overflow case: a dragged icon dropped far past the edge is held inside the grid
+  const far = m.planDrop(entries, keys, cells, [b], at(9, 0), at(9, 0), g);
+  assert.ok(m.inGrid(far.landing["name:b.txt"].col, far.landing["name:b.txt"].row, g));
+});
+
+test("the disk check: stat prints the device of the file and of the folder, and only the same device moves", () => {
+  const photos = real("Photos", true), a = real("a.txt"), dash = real("-rf");
+  assert.deepEqual(m.argvFor("move-device", ctx({ entries: [dash], target: photos })), ["stat", "-c", "%d", "--", `${D}/-rf`, `${D}/Photos/.`],
+    "the folder as `/.`: a link to a folder is followed, as mv -t does; the file itself is not");
+  for (const bad of [{ entries: [photos], target: photos }, { entries: [filesEntry], target: photos }, { entries: [a, dash], target: photos }, { entries: [a] }, { entries: [a], target: real("t.txt") }])
+    assert.equal(m.argvFor("move-device", ctx(bad)), null);
+  assert.equal(m.deviceVerdict("2049\n2049\n"), "same");
+  assert.equal(m.deviceVerdict("2049\n45\n"), "different", "a folder on another disk (a mount, a link to one): refused");
+  assert.equal(m.deviceVerdict("2049\n"), "unknown", "stat failed on one of them");
+  assert.equal(m.deviceVerdict(""), "unknown");
+  assert.equal(m.deviceVerdict(undefined), "unknown");
+  assert.equal(m.deviceVerdict("2049\n2049\n2049\n"), "unknown");
+  assert.equal(m.deviceVerdict("2049\nstat: no such file\n"), "unknown", "never trust text that is not two numbers");
+  assert.equal(m.deviceVerdict("12abc\n12abc\n"), "unknown");
 });
 
 test("planDrop: where each icon lands, or what the drop hits instead", () => {

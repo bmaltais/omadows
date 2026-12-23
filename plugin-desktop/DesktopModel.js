@@ -596,7 +596,11 @@ function canMoveInto(src, dest) {
 // target, items } (the real files among them are moved into that folder), { kind: "trash", items } (moved to the trash), or
 // { kind: "none" } (a drop on a folder or the Trash that moves nothing: the icons stay where they were). Only a folder of the
 // desktop and the Trash take a drop; Files, a file, a launcher, an empty cell, or one of the dragged icons is a place to drop.
-function dropAction(entries, cells, moved, pointerCell) {
+// Only what can be SEEN takes one: a pointer outside the grid (past the screen's edge, under a bar) is a plain reposition, and so is
+// a pointer over a cell that holds an icon from the overflow (more icons than cells carry on in columns past the screen), which is not
+// a cell of the grid. Without a `grid` nothing is visible.
+function dropAction(entries, cells, moved, pointerCell, grid) {
+  if (!grid || !inGrid(pointerCell.col, pointerCell.row, grid)) return { kind: "place" };
   var index = indexAtCell(cells, pointerCell.col, pointerCell.row);
   var target = index < 0 ? null : entries[index];
   if (!target || moved.some(function (e) { return e.path === target.path; })) return { kind: "place" };
@@ -611,10 +615,18 @@ function dropAction(entries, cells, moved, pointerCell) {
   return { kind: "place" };
 }
 
+// What `stat -c %d` printed for the file and the folder (see argvFor "move-device"): "same" (one device: a rename, instant and
+// atomic), "different" (mv would copy and delete: refused), or "unknown" (anything else: not trusted, so not moved).
+function deviceVerdict(text) {
+  var lines = String(text || "").split("\n").map(function (l) { return l.trim(); }).filter(function (l) { return l !== ""; });
+  if (lines.length !== 2 || !/^\d+$/.test(lines[0]) || !/^\d+$/.test(lines[1])) return "unknown";
+  return lines[0] === lines[1] ? "same" : "different";
+}
+
 // The whole plan of a drop, for the hint while dragging and for the drop itself: the action, and for "place" where each icon lands
 // ({ key: {col, row} }).
 function planDrop(entries, keys, placed, moved, pointerCell, delta, grid) {
-  var action = dropAction(entries, placed, moved, pointerCell);
+  var action = dropAction(entries, placed, moved, pointerCell, grid);
   return { action: action, landing: action.kind === "place" ? landing(keys, placed, moved.map(entryKey), delta, grid) : {} };
 }
 
@@ -751,18 +763,28 @@ function argvFor(action, ctx) {
     case "rename": {
       // Not `gio rename`: it takes no `--`, so a name starting with "-" is read as an option; and not `gio move`, which replaces
       // a file of that name. mv with absolute paths cannot be taken for an option, -T never moves into a folder of that name,
-      // and none-fail refuses (exit 1) to replace anything, as `gio rename` does (coreutils 9.5 or newer).
+      // and none-fail refuses (exit 1) to replace anything, as `gio rename` does. Before coreutils 9.5 mv does not know
+      // `--update=none-fail` and exits 1 with nothing moved, so a rename fails safely ("Could not rename").
       if (entries.length !== 1 || entries[0].builtin || !isSafePath(entries[0].path) || !validName(ctx.name)) return null;
       var target = parentOf(entries[0].path) + "/" + String(ctx.name);
       return isSafePath(target) ? ["mv", "-T", "--update=none-fail", "--", entries[0].path, target] : null;
     }
     // A file into a folder of the desktop: never replaces or merges (none-fail refuses, exit 1, whatever is there, a dangling link
-    // too), `-t` makes the folder a folder (an error when it is not one) and mv itself refuses a folder into its own descendant;
-    // a link is moved as a link. Run after "move-free", which tells a taken name from any other failure (older coreutils skip
-    // with exit 0 instead of failing).
+    // too), `-t` makes the folder a folder (an error when it is not one; a link to a folder is followed) and mv itself refuses a
+    // folder into its own descendant; a link is moved as a link. Run after "move-device" and "move-free", which tell another
+    // disk and a taken name from any other failure. Before coreutils 9.5 mv rejects `--update=none-fail` (exit 1, nothing moved):
+    // a move fails safely ("Could not move").
     case "move": {
       if (entries.length !== 1 || !canMoveInto(entries[0], ctx.target)) return null;
       return ["mv", "--update=none-fail", "-t", ctx.target.path, "--", entries[0].path];
+    }
+    // The device of the file itself (a link is not followed) and of the folder (`/.`: a link to a folder is followed, as mv -t does),
+    // one number per line: see `deviceVerdict`. On another device mv would copy and delete, with no progress and a half-done state
+    // on a failure, so such a move is never started.
+    case "move-device": {
+      if (entries.length !== 1 || !canMoveInto(entries[0], ctx.target)) return null;
+      var folder = trimSlash(ctx.target.path) + "/.";
+      return isSafePath(folder) ? ["stat", "-c", "%d", "--", entries[0].path, folder] : null;
     }
     // Exit 0 when nothing of that name (not even a dangling link) is in the folder yet.
     case "move-free": {
@@ -787,7 +809,7 @@ if (typeof module !== "undefined" && module.exports) {
     stateFilePath: stateFilePath, entryKey: entryKey, gridFor: gridFor, dropDelta: dropDelta, nearestFree: nearestFree,
     firstFree: firstFree, arrange: arrange, placeCells: placeCells, drop: drop, landing: landing, pruneStored: pruneStored, renameKey: renameKey,
     sizeKey: sizeKey, layoutOf: layoutOf, withLayout: withLayout, pruneLayouts: pruneLayouts, renameLayouts: renameLayouts, forgetKeys: forgetKeys, cellAt: cellAt,
-    indexAtCell: indexAtCell, canMoveInto: canMoveInto, dropAction: dropAction, planDrop: planDrop,
+    indexAtCell: indexAtCell, inGrid: inGrid, deviceVerdict: deviceVerdict, canMoveInto: canMoveInto, dropAction: dropAction, planDrop: planDrop,
     parseState: parseState, serializeState: serializeState,
     primaryScreen: primaryScreen, reservedOf: reservedOf, uniqueName: uniqueName, validName: validName, desktopMenu: desktopMenu,
     iconMenu: iconMenu, argvFor: argvFor, NEW_FOLDER: NEW_FOLDER, themeFromGsettings: themeFromGsettings, iconThemes: iconThemes,

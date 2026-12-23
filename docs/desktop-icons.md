@@ -66,7 +66,10 @@ A **shell plugin** (`plugin-desktop/`, id `io.github.bmaltais.omadows-desktop`, 
     (`pressSelection`). Dragging out to another application is not done.
   - *Escape cancels a drag* (written 2026-12-23). The plugin asks for the keyboard **on demand** while an icon is dragged and for no other
     reason than a rename; the binding is a function of `dragging` alone, so every end of a drag gives it back: a release, Escape, the
-    pointer grab lost (`MouseArea.onCanceled`), a menu opened, the desktop hidden, a rename started, the screen or its size changing.
+    pointer grab lost (`MouseArea.onCanceled`), a menu opened, the desktop hidden, a rename started, the screen or its size changing,
+    **the list of icons changing** (a file appearing or going away in the middle of a drag: the icons are recreated, the one holding the
+    pointer too, and a destroyed `MouseArea` never reports "cancelled", so `syncItems` ends the drag itself; nothing was touched).
+    All of them go through one `stopDrag`, which also lets go of the item that took the focus for Escape.
     Escape (`Keys.onEscapePressed` on an item that has the focus for the drag) puts everything back: the icons were never moved, only
     copies, and the rest of the gesture, release included, does nothing (`endDrag` ignores a drag that is not on). **Not Exclusive**: asking
     for the keyboard exclusively in the middle of a drag made Hyprland end the pointer's grab at once (measured in the nested session: the
@@ -76,19 +79,39 @@ A **shell plugin** (`plugin-desktop/`, id `io.github.bmaltais.omadows-desktop`, 
     style) and moves with the pointer: it is the cell `Model.landing` computes, the one the drop will remember (the nearest free cell when
     the pointer is over a taken one). Over a folder or the Trash that would take the drop, that icon gets a stronger plate instead and no
     cell is outlined.
+  - *The pointer is the live one* (written 2026-12-23): `DesktopIcon` reports the pointer mapped into the icon area on every move
+    (`mapToItem(parent, …)`), and the service takes the drop's cell from that, so an icon whose cell moves in the middle of a drag (a
+    bar that grew, a new file) cannot skew the target.
+  - *Only what is visible takes a drop.* `dropAction` gets the grid: a pointer outside it (past the edge of the screen: with a monitor to
+    the right the surface keeps getting the pointer while the button is held; or under a bar) is a plain reposition, never a move or a
+    trash. More icons than cells carry on in columns past the screen (`arrange`); those cells are not in the grid, so an icon there is
+    never a target, never highlighted, and is not dragged along with a selection (`beginDrag` keeps the visible ones), and the drop hint
+    is drawn only inside the grid. Without this a release past the edge could `mv` files into a folder nobody can see.
   - *A drop onto an icon* (`Model.dropAction`, decided by the cell under the **pointer**, not the dragged icon's): onto a **folder of the
     desktop** (a real directory entry) the files are moved into it; onto the **Trash** they are trashed (`gio trash`, as Delete does, one
     call per icon so a refusal is told per icon); onto Files, a file, a launcher, an empty cell or the dragged icons' own cells it is the
     repositioning drop above. Files and Trash are never moved: dragged with real files onto a folder or the Trash they stay and the files
     go; dragged alone onto one, nothing happens.
-    - A move is `mv --update=none-fail -t FOLDER -- SRC`, one argv per icon, absolute paths, `--` before the operand, never a shell string.
-      It **never replaces or merges** (measured with coreutils 9.12: `none-fail` refuses with exit 1 for any existing name, an empty
+    - A move is checked and done in three steps, one process each, in order: `stat -c %d -- SRC FOLDER/.` (the device of the file itself, a
+      link not followed, and of the folder, `/.` following a link to one: `Model.deviceVerdict`), `test ! -e DEST -a ! -L DEST`, then
+      `mv --update=none-fail -t FOLDER -- SRC`, one argv per icon, absolute paths, `--` before the operand, never a shell string.
+    - **A folder on another disk is refused** (written 2026-12-23): `mv` between two file systems copies and then deletes, with no
+      progress shown and a half-done state when it fails (a partial copy, or a copy and the original both there). So when the two
+      devices differ (`stat`'s `%d`, which also differs for a mount point, and for a Btrfs subvolume, where `rename` fails the same way)
+      the move never starts and the icon says a red **Different disk** for 3.5 s. Output that is not two numbers counts as "unknown": not
+      moved, **Could not move**. Use the file manager for such a move. Dropping onto the Trash is not checked (`gio trash` decides for itself).
+    - **A link to a folder is a drop target** (as in file managers): `mv -t LINK` follows the link into its folder, and so do the name
+      check and the disk check (`/.`). The icon shown, highlighted and named is the link's. A folder dropped onto a link that leads back to
+      it is refused by `mv` itself (**Could not move**). The files really leave the desktop for wherever the link points.
+    - It **never replaces or merges** (measured with coreutils 9.12: `none-fail` refuses with exit 1 for any existing name, an empty
       folder of that name and a dangling link included; mv itself refuses a folder into its own subfolder; a symlink is moved as a
       link, a leading dash is only a name). Before the `mv`, `test ! -e DEST -a ! -L DEST` tells a taken name from any other failure:
       the icon stays and its name is replaced for 3.5 s by a red **Already exists** (or **Could not move** for any other refusal), the
       style of the rename's red hint. The rules (`Model.canMoveInto`) also refuse a built-in entry, a folder into itself or one of its own
-      descendants, into something that is not a folder, and into the folder it is in. Coreutils older than 9.5 skip a taken name with
-      exit 0 instead of failing; the name check before it still catches that case.
+      descendants, into something that is not a folder, and into the folder it is in. `--update=none-fail` is
+      new in coreutils 9.5 (`--update=VALUE` itself in 9.3; GNU NEWS), and 9.6 fixes `cp` rejecting it as an invalid option (`mv` in 9.5 not
+      checked). On an older `mv` the option is rejected, exit 1, nothing moved: a move fails safely with **Could not move**, a rename with
+      **Could not rename**. It does not skip with exit 0.
     - The remembered places of the files that left the desktop are dropped at once, in every screen size (`Model.forgetKeys`).
     - Not done: a drop onto a folder while *Auto arrange icons* is on (dragging is off then), and a drop onto a `.desktop` launcher
       (a launcher is not a folder).
@@ -139,8 +162,8 @@ A **shell plugin** (`plugin-desktop/`, id `io.github.bmaltais.omadows-desktop`, 
   entry lies in it (`trashHasEntries`). Refresh points each model at the home folder and back to make Qt list again; what it lists meanwhile is ignored.
 - **Rename is `mv -T --update=none-fail -- OLD DIR/NEW`**, not `gio rename`: that takes no `--`, so a name starting with `-` was read as an option
   (`gio: Unknown option -b`), and `gio move`, the other candidate, silently replaced an existing file (tried). `mv` gets absolute paths, `-T` never
-  moves into a folder of that name, `none-fail` refuses to replace anything with exit 1 (coreutils 9.5 or newer; older ones skip with exit 0 and
-  the icon keeps its name). A refused rename keeps the editor open on the old name, with a red border and "Could not rename" under it. The editor
+  moves into a folder of that name, `none-fail` refuses to replace anything with exit 1 (coreutils 9.5 or newer; an older `mv` rejects the
+  option with exit 1 and moves nothing, so the rename fails safely). A refused rename keeps the editor open on the old name, with a red border and "Could not rename" under it. The editor
   stays up while the command runs, and a list change while a name is typed waits until the rename ends (the icons are recreated on a change
   and would drop the editor).
 - **Open in Terminal** opens in the desktop folder when it exists, else in the home folder.
@@ -195,5 +218,5 @@ A **shell plugin** (`plugin-desktop/`, id `io.github.bmaltais.omadows-desktop`, 
 - A desktop folder deleted and made again while the shell runs is watched again only after Refresh.
 - Known rough edges from review, left as they are: menus near a screen edge, and a menu that stays open after a click on another monitor.
 - Dragging a file out to another application is not done; a drop onto a folder works only with Auto arrange off (dragging is off with it on).
-- Verified only in the nested test session (software rendering, scratch home; the drag, Escape, the hint, the moves, the Trash and two sizes by `hyprctl` on the session's own monitor); not on the real desktop, a real GPU, several monitors,
+- Verified only in the nested test session (software rendering, scratch home; the drag, Escape, the hint, the moves, the Trash and two sizes by `hyprctl` on the session's own monitor; 2026-12-23: with 110 icons a release over the overflow cells of the right-hand strip moved nothing, a file appearing in the middle of a drag ended it with the keyboard back to none, a link to a folder on `/dev/shm` said "Different disk" and a link to a same-disk folder took the file); not on the real desktop, a real GPU, several monitors (a pointer really past the screen's edge is covered by the Node tests only: the session has one monitor), a mount point or a Btrfs subvolume,
   StartBar's taskbar or a real Super+D.

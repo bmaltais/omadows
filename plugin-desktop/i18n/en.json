@@ -13,5 +13,6 @@
   "menu.delete": "Delete",
   "rename.failed": "Could not rename",
   "move.exists": "Already exists",
+  "move.disk": "Different disk",
   "move.failed": "Could not move"
 }

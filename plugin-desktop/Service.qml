@@ -139,18 +139,18 @@ Item {
     return -1
   }
 
-  // A drag of the icon at `path` (the pointer went down at (px, py) in that icon): the whole selection when it is part of it. The
+  // A drag of the icon at `path` (the pointer went down at (ox, oy) in the icon area): the whole selection when it is part of it,
+  // but only the icons that can be seen (an icon of the overflow, past the screen, may still be selected: it is not dragged). The
   // icons stay where they are, dimmed, and a copy of each follows the pointer. The keyboard is taken for the drag (see `desk`), so
   // so that Escape reaches it, and given back whenever `dragging` goes off, however it does.
-  function beginDrag(path, px, py) {
+  function beginDrag(path, ox, oy) {
     var paths = root.selected.indexOf(path) >= 0 ? root.selected : [path]
     root.ghosts = paths.map(function (p) {
       var i = root.indexOfPath(p)
-      return i < 0 ? null : { entry: root.items[i], x: root.positions[i].x, y: root.positions[i].y }
+      return i < 0 || !Model.inGrid(root.cells[i].col, root.cells[i].row, root.grid) ? null : { entry: root.items[i], x: root.positions[i].x, y: root.positions[i].y }
     }).filter(function (g) { return g !== null })
-    var at = root.indexOfPath(path)
-    root.dragOriginX = at < 0 ? 0 : root.positions[at].x + px
-    root.dragOriginY = at < 0 ? 0 : root.positions[at].y + py
+    root.dragOriginX = ox
+    root.dragOriginY = oy
     root.dragDx = 0
     root.dragDy = 0
     root.dragging = true
@@ -158,18 +158,19 @@ Item {
   }
 
   // What dropping after a move of (dx, dy) pixels would do: the pointer's cell decides whether it is a folder, the Trash or a place.
+  // The pointer is the live one, in the icon area (not rebuilt from where the drag began), and a cell outside the grid takes nothing.
   function planFor(dx, dy) {
     var moved = root.ghosts.map(function (g) { return g.entry })
     var pointer = Model.cellAt({ x: root.dragOriginX + dx, y: root.dragOriginY + dy }, root.cellSize, root.margin)
     return Model.planDrop(root.items, root.keys, root.cells, moved, pointer, Model.dropDelta(dx, dy, root.cellSize), root.grid)
   }
 
-  function endDrag(dx, dy) {
+  function endDrag(ax, ay) {
     if (!root.dragging) return      // cancelled (Escape): the rest of the gesture does nothing
+    var dx = ax - root.dragOriginX, dy = ay - root.dragOriginY
     var plan = root.planFor(dx, dy)
     var moved = root.ghosts.map(function (g) { return Model.entryKey(g.entry) })
-    root.dragging = false
-    root.ghosts = []
+    root.stopDrag()
     switch (plan.action.kind) {
       case "place": {
         var next = Model.drop(root.stored, root.keys, root.cells, moved, Model.dropDelta(dx, dy, root.cellSize), root.grid)
@@ -185,11 +186,18 @@ Item {
   // Everything is put back: the icons were never moved, only copies were.
   function cancelDrag() {
     if (!root.dragging) return
+    root.stopDrag()
+  }
+  // The one place a drag ends: `dragging` goes off (which gives the keyboard back: the binding on `desk`) and the item that took the
+  // focus for Escape lets it go, so no path can leave the desktop holding the keyboard.
+  function stopDrag() {
     root.dragging = false
     root.ghosts = []
+    escapeKey.focus = false
   }
 
-  // Dragged icons dropped on a folder are moved into it, one at a time: first a name that is taken is told from any other failure
+  // Dragged icons dropped on a folder are moved into it, one at a time: first the disk (a folder on another one is refused: mv would
+  // copy and delete, with no progress and a half-done state on a failure), then a name that is taken is told from any other failure
   // (it is never replaced or merged: mv itself refuses too), then the move. A refused one stays where it is and says why under its
   // name for a moment. The memory of the moved ones is dropped (they are not on the desktop any more).
   function moveInto(entries, target) {
@@ -203,17 +211,22 @@ Item {
       }
     }
     entries.forEach(function (entry) {
+      var device = Model.argvFor("move-device", root.context({ entries: [entry], target: target }))
       var free = Model.argvFor("move-free", root.context({ entries: [entry], target: target }))
       var move = Model.argvFor("move", root.context({ entries: [entry], target: target }))
-      if (!free || !move) { root.showHint(entry.path, "move.failed"); settle(); return }
-      root.run(free, function (code) {
-        if (code !== 0) { root.showHint(entry.path, "move.exists"); settle(); return }
-        root.run(move, function (code2) {
-          if (code2 === 0) moved.push(entry)
-          else root.showHint(entry.path, "move.failed")
-          settle()
-        })
-      }, true)
+      if (!device || !free || !move) { root.showHint(entry.path, "move.failed"); settle(); return }
+      root.run(device, function (code, out) {
+        var verdict = code === 0 ? Model.deviceVerdict(out) : "unknown"
+        if (verdict !== "same") { root.showHint(entry.path, verdict === "different" ? "move.disk" : "move.failed"); settle(); return }
+        root.run(free, function (code1) {
+          if (code1 !== 0) { root.showHint(entry.path, "move.exists"); settle(); return }
+          root.run(move, function (code2) {
+            if (code2 === 0) moved.push(entry)
+            else root.showHint(entry.path, "move.failed")
+            settle()
+          })
+        }, true)
+      }, true, true)
     })
   }
 
@@ -384,7 +397,11 @@ Item {
   function syncItems() {
     if (root.renamingPath !== "") return
     var next = Model.builtins(root.home, root.trashPath, root.trashFull).concat(root.files)
-    if (!Model.sameEntries(next, root.items)) root.items = next
+    if (Model.sameEntries(next, root.items)) return
+    // Replacing the list recreates every icon, the one holding the pointer too, and a MouseArea that is destroyed never says
+    // "cancelled": the drag is ended here (nothing was touched), so it cannot stay on with the keyboard held.
+    root.cancelDrag()
+    root.items = next
   }
   onFilesChanged: syncItems()
   onTrashFullChanged: syncItems()
@@ -473,17 +490,28 @@ Item {
 
   // One job at a time, each with what to do when it ends: the file changes (a folder, a rename, a trash) are ordered.
   property var jobs: []
-  function run(argv, then, quiet) {
+  // `capture`: what the command printed is given to `then` as its second argument (a job that prints nothing we need does not read it).
+  function run(argv, then, quiet, capture) {
     if (!argv) return
-    root.jobs = root.jobs.concat([{ argv: argv, then: then || null, quiet: quiet === true }])
+    root.jobs = root.jobs.concat([{ argv: argv, then: then || null, quiet: quiet === true, capture: capture === true }])
     root.pump()
   }
   function pump() {
-    if (worker.running || root.jobs.length === 0) return
-    worker.job = root.jobs[0]
+    if (worker.running || prober.running || prober.pending || root.jobs.length === 0) return
+    var job = root.jobs[0]
     root.jobs = root.jobs.slice(1)
-    worker.command = worker.job.argv
-    worker.running = true
+    if (job.capture) {
+      prober.job = job
+      prober.exited = false
+      prober.printed = null
+      prober.pending = true
+      prober.command = job.argv
+      prober.running = true
+    } else {
+      worker.job = job
+      worker.command = job.argv
+      worker.running = true
+    }
   }
   Process {
     id: worker
@@ -493,6 +521,27 @@ Item {
       if (code !== 0 && job && !job.quiet) console.warn("omadows-desktop: " + job.argv[0] + " " + (job.argv[1] || "") + " failed (" + code + ")")
       job = null
       if (then) then(code)
+      root.pump()
+    }
+  }
+  // The same for a job whose output is wanted: it ends when the process has exited AND its output is all read (either may come first).
+  Process {
+    id: prober
+    property var job: null
+    property bool pending: false
+    property bool exited: false
+    property int exitCode: 0
+    property var printed: null
+    stdout: StdioCollector { onStreamFinished: { prober.printed = text; prober.settle() } }
+    onExited: function (code) { exitCode = code; exited = true; settle() }
+    function settle() {
+      if (!pending || !exited || printed === null) return
+      pending = false
+      var then = job ? job.then : null
+      var code = exitCode, out = printed
+      if (code !== 0 && job && !job.quiet) console.warn("omadows-desktop: " + job.argv[0] + " " + (job.argv[1] || "") + " failed (" + code + ")")
+      job = null
+      if (then) then(code, out)
       root.pump()
     }
   }
@@ -739,7 +788,7 @@ Item {
         delegate: Rectangle {
           required property string modelData
           readonly property var landing: root.dragPlan ? root.dragPlan.landing[modelData] : null
-          visible: landing !== null && landing !== undefined
+          visible: landing !== null && landing !== undefined && Model.inGrid(landing.col, landing.row, root.grid)
           x: landing ? root.margin + landing.col * root.cellWidth + 2 : 0
           y: landing ? root.margin + landing.row * root.cellHeight + 2 : 0
           width: root.cellWidth - 4
@@ -753,7 +802,7 @@ Item {
       Rectangle {
         readonly property var action: root.dragPlan ? root.dragPlan.action : null
         readonly property int index: action && (action.kind === "into" || action.kind === "trash") ? root.indexOfPath(action.kind === "into" ? action.target.path : root.trashPath) : -1
-        visible: index >= 0
+        visible: index >= 0 && Model.inGrid(root.cells[index].col, root.cells[index].row, root.grid)
         x: index >= 0 ? root.positions[index].x + 2 : 0
         y: index >= 0 ? root.positions[index].y + 2 : 0
         width: root.cellWidth - 4
@@ -801,9 +850,9 @@ Item {
             if (!dragged && root.pressRelease !== null) root.selected = root.pressRelease
             root.pressRelease = null
           }
-          onDragStarted: function (px, py) { root.beginDrag(modelData.path, px, py) }
-          onDragMoved: function (dx, dy) { root.dragDx = dx; root.dragDy = dy }
-          onDragEnded: function (dx, dy) { root.endDrag(dx, dy) }
+          onDragStarted: function (ax, ay) { root.beginDrag(modelData.path, ax, ay) }
+          onDragMoved: function (ax, ay) { root.dragDx = ax - root.dragOriginX; root.dragDy = ay - root.dragOriginY }
+          onDragEnded: function (ax, ay) { root.endDrag(ax, ay) }
           onDragCancelled: root.cancelDrag()
           onOpened: root.open(modelData)
           onMenuRequested: function (x, y) {
