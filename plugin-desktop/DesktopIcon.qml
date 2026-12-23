@@ -52,10 +52,10 @@ Item {
     anchors.fill: parent
     anchors.margins: 2
     radius: 4
-    color: icon.selected ? Commons.Util.alpha(Commons.Color.accent, 0.30)
-         : mouse.containsMouse ? Commons.Util.alpha("#ffffff", 0.12) : "transparent"
+    color: icon.selected ? Commons.Util.alpha(Commons.Color.accent, 0.14)
+         : mouse.containsMouse ? Commons.Util.alpha("#ffffff", 0.07) : "transparent"
     border.width: icon.selected ? 1 : 0
-    border.color: Commons.Util.alpha(Commons.Color.accent, 0.65)
+    border.color: Commons.Util.alpha(Commons.Color.accent, 0.40)
   }
 
   Image {
