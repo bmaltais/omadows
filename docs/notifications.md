@@ -42,8 +42,10 @@ Windows 11's toast is a flat Fluent card with a 1px stroke of about 8% white (da
 `sounds/omadows-sounds` runs as a user service (`~/.config/systemd/user/omadows-sounds.service`, `WantedBy=graphical-session.target`).
 It runs `busctl --user monitor --json=short` with a match on the `Notify` method call, reads `app_name`, `replaces_id` and the
 `urgency` and `transient` hints from the JSON, and plays a file with `pw-play`, `paplay`, `mpv` or `ffplay`. It asks
-`omarchy-shell notifications isDnd` first. It does not eavesdrop on contents beyond those fields and keeps nothing.
-A bus monitor needs no privilege for one's own session bus. It is tested on a private bus (`tests/sounds.sh`).
+`omarchy-shell notifications isDnd` before playing, and trusts "on" for 3 s, so no process runs per notification during Do Not Disturb.
+Normal notifications are debounced against each other (1 s); a critical one never is. Players run under `timeout 5`, at most 4 at
+once. The service is sandboxed (read-only files, private `/tmp`, unix sockets only: see `extras`). It does not eavesdrop on contents beyond those fields and keeps nothing.
+A bus monitor needs no privilege for one's own session bus. It is tested on a private bus and with a stubbed `busctl` (`tests/sounds.sh`).
 
 Files: `~/.config/omadows/sounds/EVENT.*` (yours) before `~/.local/share/omadows/sounds/EVENT.ogg` (shipped). Events:
 `notification`, `critical` (urgency critical; falls back to `notification`). Licences: `CREDITS.md`.

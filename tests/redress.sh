@@ -78,6 +78,7 @@ bash -n "$hook" || fail "the hook is not valid bash"
 : >"$home/calls"
 switch dusk
 [[ -f $themes/windows-dusk/.dressed && -f $themes/windows-dusk/.omadows ]] || fail "dusk was not dressed: $(cat "$scratch/out")"
+cmp -s "$root/themes/omadows/shell.notifications.toml" "$themes/windows-dusk/shell.notifications.toml" || fail "dusk: the dressed theme has no Windows toast card"
 [[ $(calls) == $'set dusk (OMADOWS_REDRESS=)\nset windows-dusk (OMADOWS_REDRESS=1)' ]] || fail "dusk: unexpected switches: $(calls)"
 [[ $(cat "$home/.local/state/omarchy/current/theme.name") == windows-dusk && $(cat "$previous") == windows-dusk ]] || fail "dusk: the end state is not windows-dusk"
 
