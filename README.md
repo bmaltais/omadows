@@ -344,15 +344,18 @@ theme reload. `./extras off desktop` or `./uninstall.sh` disables and removes it
 
 - **Where**: on the leftmost monitor (then the topmost), whatever has the focus; inside the room the bars leave. The icons are on the
   layer-shell Bottom layer, between the wallpaper and the windows: a window covers them, a click on a window never reaches them, and Show
-  desktop (Super+D with StartBar) leaves them in place. The plugin takes no keyboard focus except while you type a new name.
+  desktop (Super+D with StartBar) leaves them in place. The plugin takes no keyboard focus except while you type a new name or drag an icon (for Escape).
 - **What**: `Files` (your home folder), `Trash`, then the files of the desktop folder (`xdg-user-dir DESKTOP`; where that is your home
   folder, Omarchy's default, `~/Desktop` instead, made by New > Folder when it is missing), folders first, in a grid down the left edge
   and then to the right. Icons come from the icon theme the desktop uses (the Win11 icons with `--appearance`).
 - **Mouse**: click selects, Ctrl+click adds, a drag on the empty desktop selects what it touches, double click opens (a `.desktop` file
   is launched). **Drag an icon** (or the whole selection) to move it: it snaps to the nearest grid cell, and an icon dropped on a taken
-  cell goes to the nearest free one. Places are remembered (including Files and Trash) in
+  cell goes to the nearest free one; an outline shows the cell each icon will take, and **Escape** cancels the drag. **Drop on a folder**
+  to move the files into it, **on Trash** to trash them: nothing is ever replaced or merged (a name that is taken stays where it was
+  and says "Already exists"). Places are remembered (including Files and Trash), **one layout per screen size**, in
   `~/.local/state/omadows/desktop-icons.json` (`$XDG_STATE_HOME` if set), a file of yours that `./extras off desktop` and `uninstall.sh` leave
-  alone. A double click on the empty desktop still opens Omarchy's wallpaper picker.
+  alone: another monitor or resolution keeps its own places, and going back restores them (a size seen for the first time starts from the
+  automatic layout). A double click on the empty desktop still opens Omarchy's wallpaper picker.
 - **Right click** on the empty desktop: Auto arrange icons (a switch, off by default: on lays the icons out automatically, ignores the
   remembered places and turns dragging off), Refresh, New > Folder (a "New folder" you name at once), Open in Terminal, Personalize
   (Omarchy's Appearance menu). On an icon: Open, Rename, Delete (to the trash, without asking).

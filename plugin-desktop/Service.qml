@@ -1,8 +1,9 @@
 // Desktop icons and a right-click desktop menu, Windows 11 style. A layer-shell surface on the Bottom layer (above the
 // wallpaper, below every window) over the leftmost monitor draws Files, Trash and the files of the desktop folder as a grid;
 // the menus are drawn on a second surface on the Overlay layer so that they can lie over windows. Neither takes the
-// keyboard, except while an icon is being renamed. Icons are dragged to a cell of the grid and stay there (a file of the user's
-// state folder, not the desktop folder), unless "Auto arrange icons" is on. What is decided (the folder, the grid, the menus, every command's argv)
+// keyboard, except while an icon is being renamed or dragged (Escape cancels a drag). Icons are dragged to a cell of the grid and
+// stay there (a file of the user's state folder, not the desktop folder, one layout per screen size), unless "Auto arrange icons"
+// is on; dropped on a folder of the desktop they move into it, dropped on the Trash they are trashed. What is decided (the folder, the grid, the menus, every command's argv)
 // lives in DesktopModel.js, which has no Quickshell in it and is tested under Node. See README.md "Desktop icons".
 import QtQuick
 import Qt.labs.folderlistmodel
@@ -47,13 +48,17 @@ Item {
 
   // Where the icons sit (see Model.arrange): remembered per entry in the state file, which is read once at the start.
   property bool stateLoaded: false
-  property var stored: ({})                 // entry key -> [col, row]: what the state file says (never trimmed by a smaller screen)
+  property var layouts: ({})                // screen size ("1920x1080") -> entry key -> [col, row]: what the state file says (never trimmed by a smaller screen)
+  property var legacyCells: null            // a version 1 file's one memory, until it is filed under the size in use (see adoptLegacy)
   property bool autoArrange: false          // on: the automatic layout and no dragging; the memory is kept for when it goes off
   property var pressRelease: null           // the selection a click settles on when the button comes up (a press on a selected icon); else null
   property bool dragging: false
   property var ghosts: []                   // the icons being dragged: { entry, label, x, y } at the start
   property real dragDx: 0
   property real dragDy: 0
+  property real dragOriginX: 0              // where the pointer went down, in the icon area
+  property real dragOriginY: 0
+  property var hints: ({})                  // icon path -> why its move was refused, shown in place of its name for a moment
 
   property bool menuOpen: false
   property real menuX: 0
@@ -72,13 +77,19 @@ Item {
   }
   readonly property var screenInfo: screenIndex >= 0 ? Quickshell.screens[screenIndex] : null
   readonly property var cellSize: ({ width: cellWidth, height: cellHeight })
+  // One layout per screen size: a monitor or a resolution keeps its own places, and going back restores them. A size never seen
+  // has nothing remembered, so it starts from the automatic layout.
+  readonly property string sizeKey: screenInfo ? Model.sizeKey(screenInfo.width, screenInfo.height) : ""
+  readonly property var stored: Model.layoutOf(layouts, sizeKey)
   readonly property string statePath: Model.stateFilePath(home, Quickshell.env("XDG_STATE_HOME"))
   readonly property var grid: Model.gridFor({ width: area.width, height: area.height }, cellSize, margin)
   readonly property var keys: items.map(Model.entryKey)
   readonly property var cells: Model.arrange(keys, stored, autoArrange, grid)
   readonly property var positions: Model.placeCells(cells, cellSize, margin)
+  // What a drop would do now, while an icon is dragged: the folder or Trash it is over, or the cell each icon would take.
+  readonly property var dragPlan: dragging ? planFor(dragDx, dragDy) : null
 
-  Translations { id: strings; directory: Qt.resolvedUrl("i18n") }
+  Translations { id: words; directory: Qt.resolvedUrl("i18n") }
 
   // ------------------------------------------------------------ where the icons sit
 
@@ -92,8 +103,10 @@ Item {
     printErrors: false
     onLoaded: {
       var state = Model.parseState(text())
-      root.stored = state.cells
+      root.layouts = state.layouts
+      root.legacyCells = state.legacy
       root.autoArrange = state.autoArrange
+      root.adoptLegacy()
       root.stateLoaded = true
     }
     onLoadFailed: root.stateLoaded = true
@@ -104,38 +117,154 @@ Item {
   // folder shows nothing, and that must not wipe the memory).
   function saveState() {
     if (!root.stateLoaded) return
-    if (root.desktopExists && folderList.status === FolderListModel.Ready) root.stored = Model.pruneStored(root.stored, root.keys)
-    var text = Model.serializeState(root.autoArrange, root.stored)
+    if (root.desktopExists && folderList.status === FolderListModel.Ready) root.layouts = Model.pruneLayouts(root.layouts, root.keys)
+    var text = Model.serializeState(root.autoArrange, root.layouts)
     root.run(["mkdir", "-p", "--", Model.parentOf(root.statePath)], function (code) { if (code === 0) stateFile.setText(text) })
   }
+
+  // The memory of the size in use is replaced (nothing to remember it under without a size).
+  function setStored(next) { root.layouts = Model.withLayout(root.layouts, root.sizeKey, next) }
+
+  // A version 1 file kept one memory for any screen: it becomes the one of the size in use, as soon as there is one. (The file is
+  // written as version 2 at the next change; until then it is read the same way.)
+  function adoptLegacy() {
+    if (root.legacyCells === null || root.sizeKey === "") return
+    root.layouts = Model.withLayout(root.layouts, root.sizeKey, root.legacyCells)
+    root.legacyCells = null
+  }
+  onSizeKeyChanged: { adoptLegacy(); cancelDrag() }
 
   function indexOfPath(path) {
     for (var i = 0; i < root.items.length; i++) if (root.items[i].path === path) return i
     return -1
   }
 
-  // A drag of the icon at `path`: the whole selection when it is part of it. The icons stay where they are, dimmed, and a copy of
-  // each follows the pointer.
-  function beginDrag(path) {
+  // A drag of the icon at `path` (the pointer went down at (ox, oy) in the icon area): the whole selection when it is part of it,
+  // but only the icons that can be seen (an icon of the overflow, past the screen, may still be selected: it is not dragged). The
+  // icons stay where they are, dimmed, and a copy of each follows the pointer. The keyboard is taken for the drag (see `desk`), so
+  // so that Escape reaches it, and given back whenever `dragging` goes off, however it does.
+  function beginDrag(path, ox, oy) {
     var paths = root.selected.indexOf(path) >= 0 ? root.selected : [path]
     root.ghosts = paths.map(function (p) {
       var i = root.indexOfPath(p)
-      return i < 0 ? null : { entry: root.items[i], x: root.positions[i].x, y: root.positions[i].y }
+      return i < 0 || !Model.inGrid(root.cells[i].col, root.cells[i].row, root.grid) ? null : { entry: root.items[i], x: root.positions[i].x, y: root.positions[i].y }
     }).filter(function (g) { return g !== null })
+    root.dragOriginX = ox
+    root.dragOriginY = oy
     root.dragDx = 0
     root.dragDy = 0
     root.dragging = true
+    escapeKey.forceActiveFocus()
   }
-  function endDrag(dx, dy) {
+
+  // What dropping after a move of (dx, dy) pixels would do: the pointer's cell decides whether it is a folder, the Trash or a place.
+  // The pointer is the live one, in the icon area (not rebuilt from where the drag began), and a cell outside the grid takes nothing.
+  function planFor(dx, dy) {
+    var moved = root.ghosts.map(function (g) { return g.entry })
+    var pointer = Model.cellAt({ x: root.dragOriginX + dx, y: root.dragOriginY + dy }, root.cellSize, root.margin)
+    return Model.planDrop(root.items, root.keys, root.cells, moved, pointer, Model.dropDelta(dx, dy, root.cellSize), root.grid)
+  }
+
+  function endDrag(ax, ay) {
+    if (!root.dragging) return      // cancelled (Escape): the rest of the gesture does nothing
+    var dx = ax - root.dragOriginX, dy = ay - root.dragOriginY
+    var plan = root.planFor(dx, dy)
     var moved = root.ghosts.map(function (g) { return Model.entryKey(g.entry) })
+    root.stopDrag()
+    switch (plan.action.kind) {
+      case "place": {
+        var next = Model.drop(root.stored, root.keys, root.cells, moved, Model.dropDelta(dx, dy, root.cellSize), root.grid)
+        if (next === null) return
+        root.setStored(next)
+        root.saveState()
+        break
+      }
+      case "into": root.moveInto(plan.action.items, plan.action.target); break
+      case "trash": root.trashEntries(plan.action.items); break
+    }
+  }
+  // Everything is put back: the icons were never moved, only copies were.
+  function cancelDrag() {
+    if (!root.dragging) return
+    root.stopDrag()
+  }
+  // The one place a drag ends: `dragging` goes off (which gives the keyboard back: the binding on `desk`) and the item that took the
+  // focus for Escape lets it go, so no path can leave the desktop holding the keyboard.
+  function stopDrag() {
     root.dragging = false
     root.ghosts = []
-    var next = Model.drop(root.stored, root.keys, root.cells, moved, Model.dropDelta(dx, dy, root.cellSize), root.grid)
-    if (next === null) return
-    root.stored = next
-    root.saveState()
+    escapeKey.focus = false
   }
-  function cancelDrag() { root.dragging = false; root.ghosts = [] }
+
+  // Dragged icons dropped on a folder are moved into it, one at a time: first the disk (a folder on another one is refused: mv would
+  // copy and delete, with no progress and a half-done state on a failure), then a name that is taken is told from any other failure
+  // (it is never replaced or merged: mv itself refuses too), then the move. A refused one stays where it is and says why under its
+  // name for a moment. The memory of the moved ones is dropped (they are not on the desktop any more).
+  function moveInto(entries, target) {
+    var moved = []
+    var left = entries.length
+    var settle = function () {
+      if (--left > 0) return
+      if (moved.length > 0) {
+        root.layouts = Model.forgetKeys(root.layouts, moved.map(Model.entryKey))
+        root.saveState()
+      }
+    }
+    entries.forEach(function (entry) {
+      var device = Model.argvFor("move-device", root.context({ entries: [entry], target: target }))
+      var free = Model.argvFor("move-free", root.context({ entries: [entry], target: target }))
+      var move = Model.argvFor("move", root.context({ entries: [entry], target: target }))
+      if (!device || !free || !move) { root.showHint(entry.path, "move.failed"); settle(); return }
+      root.run(device, function (code, out) {
+        var verdict = code === 0 ? Model.deviceVerdict(out) : "unknown"
+        if (verdict !== "same") { root.showHint(entry.path, verdict === "different" ? "move.disk" : "move.failed"); settle(); return }
+        root.run(free, function (code1) {
+          if (code1 !== 0) { root.showHint(entry.path, "move.exists"); settle(); return }
+          root.run(move, function (code2) {
+            if (code2 === 0) moved.push(entry)
+            else root.showHint(entry.path, "move.failed")
+            settle()
+          })
+        }, true)
+      }, true, true)
+    })
+  }
+
+  // Dropped on the Trash: trashed as Delete does, one at a time so that a refusal is told per icon.
+  function trashEntries(entries) {
+    var moved = []
+    var left = entries.length
+    entries.forEach(function (entry) {
+      var argv = Model.argvFor("delete", root.context({ entries: [entry] }))
+      if (!argv) { root.showHint(entry.path, "move.failed"); if (--left === 0) root.trashed(moved); return }
+      root.run(argv, function (code) {
+        if (code === 0) moved.push(entry)
+        else root.showHint(entry.path, "move.failed")
+        if (--left === 0) root.trashed(moved)
+      })
+    })
+  }
+  function trashed(moved) {
+    if (moved.length === 0) return
+    root.layouts = Model.forgetKeys(root.layouts, moved.map(Model.entryKey))
+    root.saveState()
+    root.selected = []
+    root.probeExistence()
+  }
+
+  // A short red line in place of the icon's name, for a few seconds.
+  function showHint(path, key) {
+    var next = {}
+    for (var p in root.hints) next[p] = root.hints[p]
+    next[path] = words.t(key)
+    root.hints = next
+    hintTimer.restart()
+  }
+  Timer { id: hintTimer; interval: 3500; onTriggered: root.hints = ({}) }
+
+  // Anything that changes what is under the pointer ends a drag the same way Escape does: the keyboard goes back at once.
+  onMenuOpenChanged: if (menuOpen) cancelDrag()
+  onDeskShownChanged: if (!deskShown) cancelDrag()
 
   function toggleAutoArrange() {
     root.autoArrange = !root.autoArrange
@@ -268,7 +397,11 @@ Item {
   function syncItems() {
     if (root.renamingPath !== "") return
     var next = Model.builtins(root.home, root.trashPath, root.trashFull).concat(root.files)
-    if (!Model.sameEntries(next, root.items)) root.items = next
+    if (Model.sameEntries(next, root.items)) return
+    // Replacing the list recreates every icon, the one holding the pointer too, and a MouseArea that is destroyed never says
+    // "cancelled": the drag is ended here (nothing was touched), so it cannot stay on with the keyboard held.
+    root.cancelDrag()
+    root.items = next
   }
   onFilesChanged: syncItems()
   onTrashFullChanged: syncItems()
@@ -357,26 +490,58 @@ Item {
 
   // One job at a time, each with what to do when it ends: the file changes (a folder, a rename, a trash) are ordered.
   property var jobs: []
-  function run(argv, then) {
+  // `capture`: what the command printed is given to `then` as its second argument (a job that prints nothing we need does not read it).
+  function run(argv, then, quiet, capture) {
     if (!argv) return
-    root.jobs = root.jobs.concat([{ argv: argv, then: then || null }])
+    root.jobs = root.jobs.concat([{ argv: argv, then: then || null, quiet: quiet === true, capture: capture === true }])
     root.pump()
   }
   function pump() {
-    if (worker.running || root.jobs.length === 0) return
-    worker.job = root.jobs[0]
+    if (worker.running || prober.running || prober.pending || root.jobs.length === 0) return
+    var job = root.jobs[0]
     root.jobs = root.jobs.slice(1)
-    worker.command = worker.job.argv
-    worker.running = true
+    if (job.capture) {
+      prober.job = job
+      prober.exited = false
+      prober.printed = null
+      prober.pending = true
+      prober.command = job.argv
+      prober.running = true
+    } else {
+      worker.job = job
+      worker.command = job.argv
+      worker.running = true
+    }
   }
   Process {
     id: worker
     property var job: null
     onExited: function (code) {
       var then = job ? job.then : null
-      if (code !== 0 && job) console.warn("omadows-desktop: " + job.argv[0] + " " + (job.argv[1] || "") + " failed (" + code + ")")
+      if (code !== 0 && job && !job.quiet) console.warn("omadows-desktop: " + job.argv[0] + " " + (job.argv[1] || "") + " failed (" + code + ")")
       job = null
       if (then) then(code)
+      root.pump()
+    }
+  }
+  // The same for a job whose output is wanted: it ends when the process has exited AND its output is all read (either may come first).
+  Process {
+    id: prober
+    property var job: null
+    property bool pending: false
+    property bool exited: false
+    property int exitCode: 0
+    property var printed: null
+    stdout: StdioCollector { onStreamFinished: { prober.printed = text; prober.settle() } }
+    onExited: function (code) { exitCode = code; exited = true; settle() }
+    function settle() {
+      if (!pending || !exited || printed === null) return
+      pending = false
+      var then = job ? job.then : null
+      var code = exitCode, out = printed
+      if (code !== 0 && job && !job.quiet) console.warn("omadows-desktop: " + job.argv[0] + " " + (job.argv[1] || "") + " failed (" + code + ")")
+      job = null
+      if (then) then(code, out)
       root.pump()
     }
   }
@@ -413,7 +578,7 @@ Item {
     var tried = []
     var attempt = function (tries) {
       var names = root.files.map(function (e) { return e.name }).concat(tried)
-      var name = Model.uniqueName(names, strings.t("name.new-folder"))
+      var name = Model.uniqueName(names, words.t("name.new-folder"))
       var path = root.desktopDir + "/" + name
       root.run(Model.argvFor("mkdir-desktop", root.context()), function () {
         root.run(Model.argvFor("mkdir", root.context({ path: path })), function (code) {
@@ -447,8 +612,8 @@ Item {
       if (code === 0) {
         // The file keeps its place under its new name.
         var index = root.indexOfPath(entry.path)
-        var moved = Model.renameKey(root.stored, Model.entryKey(entry), Model.entryKey({ builtin: false, name: text }), root.autoArrange || index < 0 ? null : root.cells[index])
-        if (moved !== null) { root.stored = moved; root.saveState() }
+        var moved = Model.renameLayouts(root.layouts, root.sizeKey, Model.entryKey(entry), Model.entryKey({ builtin: false, name: text }), root.autoArrange || index < 0 ? null : root.cells[index])
+        if (moved !== null) { root.layouts = moved; root.saveState() }
         root.selected = [Model.parentOf(entry.path) + "/" + text]
         root.renamingPath = ""
       } else root.renameFailed(entry)
@@ -531,6 +696,9 @@ Item {
         desktopDir: root.desktopDir, desktopExists: root.desktopExists, trashExists: root.trashExists, trashFull: root.trashFull, layer: root.deskLayer, screen: root.screenInfo ? root.screenInfo.name : "", window: { width: desk.width, height: desk.height },
         reserved: root.reserved, selected: root.selected, renaming: root.renamingPath, icons: icons, menu: menu,
         grid: root.grid, autoArrange: root.autoArrange, stateLoaded: root.stateLoaded, statePath: root.statePath, dragging: root.dragging,
+        sizeKey: root.sizeKey, sizes: Object.keys(root.layouts), keyboardFocus: ["none", "exclusive", "ondemand"][desk.WlrLayershell.keyboardFocus] || String(desk.WlrLayershell.keyboardFocus),
+        dragPlan: root.dragPlan ? { action: root.dragPlan.action.kind, target: root.dragPlan.action.target ? root.dragPlan.action.target.path : "", landing: root.dragPlan.landing } : null,
+        hints: root.hints,
       })
     }
   }
@@ -547,7 +715,11 @@ Item {
     WlrLayershell.layer: root.deskLayer
     // The keyboard is taken only while a name is being typed: for a moment exclusively, so that it arrives without a click, then
     // on demand, so that a click on a window takes it back at once.
-    WlrLayershell.keyboardFocus: root.renamingPath === "" ? WlrKeyboardFocus.None : root.grabbing ? WlrKeyboardFocus.Exclusive : WlrKeyboardFocus.OnDemand
+    // While an icon is dragged (only), on demand, so that Escape reaches it (even with a window focused). Not exclusively: taking
+    // the keyboard exclusively in the middle of a drag made Hyprland end the pointer's grab at once (measured: the drop came after
+    // about 10 px). It is a function of `dragging` alone, so any end of a drag gives the keyboard back.
+    WlrLayershell.keyboardFocus: root.renamingPath !== "" ? (root.grabbing ? WlrKeyboardFocus.Exclusive : WlrKeyboardFocus.OnDemand)
+                               : root.dragging ? WlrKeyboardFocus.OnDemand : WlrKeyboardFocus.None
     exclusionMode: ExclusionMode.Ignore
     anchors { top: true; bottom: true; left: true; right: true }
 
@@ -587,6 +759,12 @@ Item {
       }
     }
 
+    // Escape cancels a drag.
+    Item {
+      id: escapeKey
+      Keys.onEscapePressed: root.cancelDrag()
+    }
+
     // The room left by the bars.
     Item {
       id: area
@@ -602,6 +780,37 @@ Item {
         color: Commons.Util.alpha(Commons.Color.accent, 0.20)
         border.width: 1
         border.color: Commons.Util.alpha(Commons.Color.accent, 0.8)
+      }
+
+      // The drop hint while dragging: the cell each dragged icon will take, or the folder or Trash it is over.
+      Repeater {
+        model: root.dragPlan && root.dragPlan.action.kind === "place" ? Object.keys(root.dragPlan.landing) : []
+        delegate: Rectangle {
+          required property string modelData
+          readonly property var landing: root.dragPlan ? root.dragPlan.landing[modelData] : null
+          visible: landing !== null && landing !== undefined && Model.inGrid(landing.col, landing.row, root.grid)
+          x: landing ? root.margin + landing.col * root.cellWidth + 2 : 0
+          y: landing ? root.margin + landing.row * root.cellHeight + 2 : 0
+          width: root.cellWidth - 4
+          height: root.cellHeight - 4
+          radius: 4
+          color: Commons.Util.alpha(Commons.Color.accent, 0.08)
+          border.width: 1
+          border.color: Commons.Util.alpha(Commons.Color.accent, 0.55)
+        }
+      }
+      Rectangle {
+        readonly property var action: root.dragPlan ? root.dragPlan.action : null
+        readonly property int index: action && (action.kind === "into" || action.kind === "trash") ? root.indexOfPath(action.kind === "into" ? action.target.path : root.trashPath) : -1
+        visible: index >= 0 && Model.inGrid(root.cells[index].col, root.cells[index].row, root.grid)
+        x: index >= 0 ? root.positions[index].x + 2 : 0
+        y: index >= 0 ? root.positions[index].y + 2 : 0
+        width: root.cellWidth - 4
+        height: root.cellHeight - 4
+        radius: 4
+        color: Commons.Util.alpha(Commons.Color.accent, 0.22)
+        border.width: 1
+        border.color: Commons.Util.alpha(Commons.Color.accent, 0.85)
       }
 
       Repeater {
@@ -621,11 +830,12 @@ Item {
           iconSize: root.iconSize
           iconMap: root.iconMap
           entry: modelData
-          label: modelData.key ? strings.t(modelData.key) : modelData.label
+          label: modelData.key ? words.t(modelData.key) : modelData.label
           selected: root.selected.indexOf(modelData.path) >= 0
           renaming: root.renamingPath === modelData.path
           renameFailed: root.renameFailedPath === modelData.path
-          failedHint: strings.t("rename.failed")
+          failedHint: words.t("rename.failed")
+          hint: root.hints[modelData.path] || ""
           resets: root.renameResets
           onPressed: function (event) {
             root.finishRename()
@@ -640,9 +850,9 @@ Item {
             if (!dragged && root.pressRelease !== null) root.selected = root.pressRelease
             root.pressRelease = null
           }
-          onDragStarted: root.beginDrag(modelData.path)
-          onDragMoved: function (dx, dy) { root.dragDx = dx; root.dragDy = dy }
-          onDragEnded: function (dx, dy) { root.endDrag(dx, dy) }
+          onDragStarted: function (ax, ay) { root.beginDrag(modelData.path, ax, ay) }
+          onDragMoved: function (ax, ay) { root.dragDx = ax - root.dragOriginX; root.dragDy = ay - root.dragOriginY }
+          onDragEnded: function (ax, ay) { root.endDrag(ax, ay) }
           onDragCancelled: root.cancelDrag()
           onOpened: root.open(modelData)
           onMenuRequested: function (x, y) {
@@ -670,7 +880,7 @@ Item {
           iconSize: root.iconSize
           iconMap: root.iconMap
           entry: modelData.entry
-          label: modelData.entry.key ? strings.t(modelData.entry.key) : modelData.entry.label
+          label: modelData.entry.key ? words.t(modelData.entry.key) : modelData.entry.label
         }
       }
     }
@@ -698,7 +908,7 @@ Item {
 
     ContextMenu {
       id: mainMenu
-      strings: strings
+      strings: words
       items: root.menuItems
       activeBranch: root.branchIndex
       x: Math.max(4, Math.min(root.menuX, menuWindow.width - width - 4))
@@ -709,7 +919,7 @@ Item {
 
     ContextMenu {
       id: subMenu
-      strings: strings
+      strings: words
       menuWidth: Style.space(160)
       visible: root.branchIndex >= 0 && root.branchIndex < root.menuItems.length && !!root.menuItems[root.branchIndex].children
       items: visible ? root.menuItems[root.branchIndex].children : []

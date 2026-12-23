@@ -1,7 +1,7 @@
 // One icon of the desktop: the picture, and its label under it (two lines at most, with a shadow so it reads on any
 // wallpaper). A click selects, a double click opens, a right click asks for the icon's menu; while it is renamed the
 // label is a text field. With the left button held and the pointer moved a few pixels (`dragEnabled`), it is a drag instead:
-// the icon only reports how far the pointer went (dragStarted, dragMoved, dragEnded) and the service draws the ghost and
+// the icon only reports where the pointer is (dragStarted, dragMoved, dragEnded) and the service draws the ghost and
 // decides where the icon lands. A `ghost` is the copy that follows the pointer: the same drawing, semi-transparent, no mouse.
 import QtQuick
 import Quickshell
@@ -22,6 +22,7 @@ Item {
   readonly property int dragThreshold: 5   // pixels: a press that moves less is still a click
   property bool renameFailed: false   // the last name was refused: a red border and a hint under the editor
   property string failedHint: ""
+  property string hint: ""            // a refused move: in place of the name, in red, until the service clears it
   property int resets: 0              // counts up when a refused rename starts the editor over
   onResetsChanged: beginEdit()
   property int iconSize: 48
@@ -47,9 +48,11 @@ Item {
 
   signal pressed(var mouse)
   signal released(bool dragged)       // the button came up; `dragged`: after a drag, which is not a click
-  signal dragStarted()
-  signal dragMoved(real dx, real dy)  // pixels from where the button went down
-  signal dragEnded(real dx, real dy)
+  // The pointer is reported in the frame of the icon's parent (the icon area), live: if this icon's cell moves in the middle of a
+  // drag the pointer's place stays right, which a delta from the press in the icon's own frame would not.
+  signal dragStarted(real ax, real ay)   // where the pointer went down
+  signal dragMoved(real ax, real ay)     // where it is now
+  signal dragEnded(real ax, real ay)     // where it was released
   signal dragCancelled()
   signal opened()
   signal menuRequested(real x, real y)
@@ -89,11 +92,11 @@ Item {
     width: parent.width - Style.space(8)
     horizontalAlignment: Text.AlignHCenter
     textFormat: Text.PlainText
-    text: icon.title
+    text: icon.hint !== "" ? icon.hint : icon.title
     wrapMode: Text.Wrap
     maximumLineCount: 2
     elide: Text.ElideRight
-    color: "#ffffff"
+    color: icon.hint !== "" ? "#ff6b6b" : "#ffffff"
     style: Text.Raised
     styleColor: "#d0000000"
     font.family: Style.font.family
@@ -175,13 +178,13 @@ Item {
     acceptedButtons: Qt.LeftButton | Qt.RightButton
     property real downX: 0
     property real downY: 0
-    property real lastDx: 0
-    property real lastDy: 0
+    property real lastAx: 0
+    property real lastAy: 0
     property bool dragging: false
     property bool openPending: false   // a double click opens when the button comes up, and only if it was not a drag
     onPressed: function (event) {
       if (icon.renaming) return
-      downX = event.x; downY = event.y; lastDx = 0; lastDy = 0; dragging = false
+      downX = event.x; downY = event.y; dragging = false
       icon.pressed(event)
     }
     onPositionChanged: function (event) {
@@ -190,15 +193,17 @@ Item {
       if (!dragging) {
         if (dx * dx + dy * dy < icon.dragThreshold * icon.dragThreshold) return
         dragging = true
-        icon.dragStarted()
+        var origin = mouse.mapToItem(icon.parent, downX, downY)
+        icon.dragStarted(origin.x, origin.y)
       }
-      lastDx = dx; lastDy = dy
-      icon.dragMoved(dx, dy)
+      var at = mouse.mapToItem(icon.parent, event.x, event.y)
+      lastAx = at.x; lastAy = at.y
+      icon.dragMoved(at.x, at.y)
     }
     onReleased: function (event) {
       var wasDragging = dragging
       dragging = false
-      if (wasDragging) icon.dragEnded(lastDx, lastDy)
+      if (wasDragging) icon.dragEnded(lastAx, lastAy)
       if (!icon.renaming) icon.released(wasDragging)
       if (openPending) { openPending = false; if (!wasDragging) icon.opened() }
     }
