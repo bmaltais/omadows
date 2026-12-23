@@ -232,7 +232,7 @@ shows up to three (`omarchy-notification-send --action`). Details and sources: [
 small user service, `omadows-sounds`, that listens on the session bus and plays a short sound for each notification: one
 for a normal one, one for a critical one. It stays quiet during Do Not Disturb and for Omarchy's own confirmations (volume,
 brightness), transient cards and cards that only update another. Normal notifications closer than a second are one sound; a
-critical one always plays. A player that hangs is killed after 5 s, and at most 4 run at once. While Do Not Disturb is on, the
+critical one is not held back by that window (Do Not Disturb silences both). A player that hangs is killed after 5 s, and at most 4 run at once. While Do Not Disturb is on, the
 service asks the shell at most every 3 s (a switch can take that long to be noticed). (It does not mirror Omarchy's silencing under a
 fullscreen window.) The two files shipped are CC0 sounds from a game-art pack, credited in `CREDITS.md`; **they are not
 Windows sounds**, and nothing from Microsoft is used. To use your own, put `notification.ogg` (or `.wav`, `.oga`, `.flac`,

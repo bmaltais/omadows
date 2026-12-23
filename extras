@@ -258,6 +258,8 @@ UNIT
   if ! systemctl --user enable --now omadows-sounds.service >/dev/null 2>&1; then
     echo "install: could not start it. Log in to a graphical session, then run: systemctl --user enable --now omadows-sounds.service" >&2
   fi
+  # `enable --now` leaves a running service alone, and its bash still reads the old, now replaced script: restart it so an update takes effect.
+  systemctl --user try-restart omadows-sounds.service >/dev/null 2>&1 || true
 }
 sounds_off() {
   # A unit or folder without our marker is somebody's own and stays.
