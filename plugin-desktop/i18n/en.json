@@ -1,0 +1,13 @@
+{
+  "entry.files": "Files",
+  "entry.trash": "Trash",
+  "menu.refresh": "Refresh",
+  "menu.new": "New",
+  "menu.new.folder": "Folder",
+  "name.new-folder": "New folder",
+  "menu.terminal": "Open in Terminal",
+  "menu.personalize": "Personalize",
+  "menu.open": "Open",
+  "menu.rename": "Rename",
+  "menu.delete": "Delete"
+}

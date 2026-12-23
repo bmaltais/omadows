@@ -36,7 +36,7 @@ done
 ((${#ours[@]} > 0)) || echo "uninstall: no omadows themes in $dest"
 rm -f "$state/previous-theme" "$state/accent.json"   # the themes, with the accent written in them, are gone
 
-# The extras (install.sh --floating, --taskview, --taskbar, --switcher, --appearance, --sounds, --redress), each back to what it was: see ./extras.
+# The extras (install.sh --floating, --taskview, --taskbar, --switcher, --desktop, --appearance, --sounds, --redress), each back to what it was: see ./extras.
 "$here/extras" off all
 rm -f "$state/taskbar-memory.json"   # the memory of tweaks omadows kept before omalook took it over (omadows#16)
 # What --appearance fetched (extras off leaves it, so that turning it on again needs no download), and the state.

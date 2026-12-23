@@ -1,0 +1,150 @@
+// One icon of the desktop: the picture, and its label under it (two lines at most, with a shadow so it reads on any
+// wallpaper). A click selects, a double click opens, a right click asks for the icon's menu; while it is renamed the
+// label is a text field.
+import QtQuick
+import Quickshell
+import qs.Commons
+import qs.Commons as Commons
+import "DesktopModel.js" as Model
+
+Item {
+  id: icon
+
+  property var entry: ({})
+  property string label: ""
+  property bool selected: false
+  property bool renaming: false
+  property int iconSize: 48
+  property var iconMap: ({})          // generic icon name -> file, found by the service in the icon theme
+  readonly property alias pointer: mouse
+  // A launcher's own name and icon, read from its .desktop file.
+  readonly property var launcher: entry.kind === "launcher" ? Model.parseLauncher(launcherFile.text) : null
+  readonly property string title: launcher && launcher.name !== "" ? launcher.name : label
+  // A launcher's own icon (an absolute file, or a name Quickshell's theme has: the shell's app icons), then the generic ones for
+  // what it is, from the icon theme the service searched. Nothing at all is better than Qt's magenta checkerboard.
+  readonly property string iconSource: {
+    var own = launcher && launcher.icon !== "" ? launcher.icon : ""
+    if (own !== "") {
+      var found = own.charAt(0) === "/" ? own : Quickshell.iconPath(own, true)
+      if (found) return found
+    }
+    for (var i = 0; i < entry.icons.length; i++) {
+      var path = iconMap[entry.icons[i]] || Quickshell.iconPath(entry.icons[i], true)
+      if (path) return path
+    }
+    return ""
+  }
+
+  signal pressed(var mouse)
+  signal opened()
+  signal menuRequested(real x, real y)
+  signal renamed(string name)
+  signal renameCancelled()
+
+  Commons.WatchedFile { id: launcherFile; path: icon.entry.kind === "launcher" ? icon.entry.path : "" }
+
+  // The selection and hover plate, behind both the picture and the label.
+  Rectangle {
+    anchors.fill: parent
+    anchors.margins: 2
+    radius: 4
+    color: icon.selected ? Commons.Util.alpha(Commons.Color.accent, 0.30)
+         : mouse.containsMouse ? Commons.Util.alpha("#ffffff", 0.12) : "transparent"
+    border.width: icon.selected ? 1 : 0
+    border.color: Commons.Util.alpha(Commons.Color.accent, 0.65)
+  }
+
+  Image {
+    id: picture
+    anchors.horizontalCenter: parent.horizontalCenter
+    y: Style.space(8)
+    width: icon.iconSize
+    height: icon.iconSize
+    sourceSize: Qt.size(icon.iconSize * 2, icon.iconSize * 2)
+    source: icon.iconSource
+    asynchronous: true
+    fillMode: Image.PreserveAspectFit
+    smooth: true
+  }
+
+  Text {
+    id: caption
+    visible: !icon.renaming
+    anchors { top: picture.bottom; topMargin: Style.space(4); horizontalCenter: parent.horizontalCenter }
+    width: parent.width - Style.space(8)
+    horizontalAlignment: Text.AlignHCenter
+    textFormat: Text.PlainText
+    text: icon.title
+    wrapMode: Text.Wrap
+    maximumLineCount: 2
+    elide: Text.ElideRight
+    color: "#ffffff"
+    style: Text.Raised
+    styleColor: "#d0000000"
+    font.family: Style.font.family
+    font.pixelSize: Style.font.body
+  }
+
+  // The name being typed. Enter keeps it, Escape or a click elsewhere gives it up.
+  Rectangle {
+    id: editor
+    visible: icon.renaming
+    anchors { top: picture.bottom; topMargin: Style.space(2); horizontalCenter: parent.horizontalCenter }
+    width: parent.width - Style.space(4)
+    height: field.implicitHeight + Style.space(6)
+    radius: 4
+    color: Commons.Color.popups.background
+    border.width: 2
+    border.color: Commons.Color.accent
+
+    TextInput {
+      id: field
+      anchors { left: parent.left; right: parent.right; verticalCenter: parent.verticalCenter; margins: Style.space(4) }
+      horizontalAlignment: TextInput.AlignHCenter
+      clip: true
+      color: Commons.Color.popups.text
+      selectionColor: Commons.Color.accent
+      selectedTextColor: Commons.Color.background
+      font.family: Style.font.family
+      font.pixelSize: Style.font.body
+      Keys.onReturnPressed: icon.renamed(field.text)
+      Keys.onEnterPressed: icon.renamed(field.text)
+      Keys.onEscapePressed: icon.renameCancelled()
+      // The keyboard went elsewhere (a click on a window): the name typed so far is kept, as a file manager does.
+      property bool hadFocus: false
+      onActiveFocusChanged: {
+        if (activeFocus) hadFocus = true
+        else if (hadFocus && icon.renaming) icon.renamed(field.text)
+      }
+    }
+  }
+
+  onRenamingChanged: {
+    if (!renaming) return
+    field.text = entry.name || label
+    field.hadFocus = false
+    field.forceActiveFocus()
+    // Everything but the extension is selected, as file managers do.
+    var dot = field.text.lastIndexOf(".")
+    field.select(0, entry.kind !== "dir" && dot > 0 ? dot : field.text.length)
+  }
+
+  // For a script that wants to point at the editor, and to read what is typed.
+  function typed() { return field.text }
+
+  MouseArea {
+    id: mouse
+    anchors.fill: parent
+    hoverEnabled: true
+    acceptedButtons: Qt.LeftButton | Qt.RightButton
+    onPressed: function (event) {
+      if (!icon.renaming) icon.pressed(event)
+    }
+    onClicked: function (event) {
+      if (event.button === Qt.RightButton && !icon.renaming) icon.menuRequested(event.x, event.y)
+    }
+    onDoubleClicked: function (event) {
+      if (event.button === Qt.LeftButton && !icon.renaming) icon.opened()
+    }
+  }
+}

@@ -18,6 +18,8 @@
 # commit pinned in taskview/omaview.conf and enabled. The look takes Super+Tab for it only while
 # it is installed and enabled (Omarchy's next/previous workspace move to Super+Ctrl+Right/Left); with --taskbar, StartBar's Task
 # View button too. uninstall.sh disables and removes it.
+# --desktop puts icons on the desktop (Files, Trash and the files of the desktop folder) and a right-click desktop menu, Windows
+# style: plugin-desktop/, a shell plugin installed into ~/.config/omarchy/plugins and enabled. uninstall.sh disables and removes it.
 # --sounds gives each notification a short CC0 sound (Omarchy plays none): a user service, omadows-sounds, that watches the session bus.
 # Your own files in ~/.config/omadows/sounds win over the shipped ones; uninstall.sh stops and removes the service.
 # --redress (opt-in) keeps the look when you pick a plain theme in Omarchy's picker: that theme is dressed and windows-THEME is set.
@@ -36,6 +38,7 @@ taskbar=0
 topbar=0
 switcher=0
 taskview=0
+desktop=0
 sounds=0
 redress=0
 files_only=0
@@ -47,10 +50,11 @@ for arg in "$@"; do
     --topbar) topbar=1 ;;
     --switcher) switcher=1 ;;
     --taskview) taskview=1 ;;
+    --desktop) desktop=1 ;;
     --sounds) sounds=1 ;;
     --redress) redress=1 ;;
     --files-only) files_only=1 ;;
-    *) echo "usage: install.sh [--floating] [--appearance] [--taskbar] [--topbar] [--switcher] [--taskview] [--sounds] [--redress] | --files-only" >&2; exit 1 ;;
+    *) echo "usage: install.sh [--floating] [--appearance] [--taskbar] [--topbar] [--switcher] [--desktop] [--taskview] [--sounds] [--redress] | --files-only" >&2; exit 1 ;;
   esac
 done
 
@@ -80,6 +84,7 @@ done
 
 ((switcher)) && "$here/extras" check switcher
 ((taskview)) && "$here/extras" check taskview
+((desktop)) && "$here/extras" check desktop
 ((sounds)) && "$here/extras" check sounds
 ((redress)) && "$here/extras" check redress
 
@@ -169,6 +174,13 @@ if ((switcher)); then
 else
   echo
   echo "For a Windows-style Alt+Tab window switcher, run: ./install.sh --switcher"
+fi
+
+if ((desktop)); then
+  "$here/extras" on desktop
+else
+  echo
+  echo "For desktop icons and a right-click desktop menu, run: ./install.sh --desktop"
 fi
 
 if ((sounds)); then

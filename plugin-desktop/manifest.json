@@ -1,0 +1,15 @@
+{
+  "schemaVersion": 1,
+  "id": "io.github.bmaltais.omadows-desktop",
+  "name": "Omadows Desktop",
+  "version": "0.1.0",
+  "author": "Bernard Maltais",
+  "license": "MIT",
+  "description": "Desktop icons (Files, Trash and the contents of the desktop folder) and a right-click desktop menu, Windows 11 style",
+  "kinds": ["service"],
+  "keepLoaded": true,
+  "entryPoints": {
+    "service": "Service.qml"
+  },
+  "homepage": "https://github.com/bmaltais/omadows"
+}

@@ -7,6 +7,7 @@
 #   taskview    the Win+Tab Task View: the shell plugin omaview (its own repo), fetched at a pinned commit (taskview/omaview.conf)
 #   topbar      Omarchy's top bar without the network, bluetooth, audio and tray icons that StartBar's Quick Settings and tray overflow show
 #   switcher    the Alt+Tab window switcher (plugin-switcher/, a shell plugin)
+#   desktop     icons on the desktop (Files, Trash, the files of the desktop folder) and a right-click desktop menu (plugin-desktop/, a shell plugin)
 #   sounds      a short CC0 sound for each notification (a user service, sounds/omadows-sounds); Omarchy plays none itself
 #   redress     (opt-in, never on by default) a theme-set hook: a plain theme picked in Omarchy's picker while the Windows look is
 #               on is dressed (./dress) and windows-THEME is set instead (redress/omadows-redress)
@@ -19,7 +20,7 @@
 #                                              tweaks of those keys per look (its README, "Your tweaks are remembered per look")
 #        extras previous-theme                 the theme install.sh recorded as the one to go back to (nothing if none)
 #        extras check NAME...                  refuse (exit 1) when a folder of ours belongs to somebody else; changes nothing
-# install.sh --floating|--appearance|--taskview|--taskbar|--topbar|--switcher|--sounds|--redress call `extras on`, uninstall.sh calls `extras off all`, and
+# install.sh --floating|--appearance|--taskview|--taskbar|--topbar|--switcher|--desktop|--sounds|--redress call `extras on`, uninstall.sh calls `extras off all`, and
 # omalook calls both. Each extra keeps its own record of the earlier values in ~/.local/state/omadows, once.
 set -eu
 
@@ -27,9 +28,9 @@ here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 state=${XDG_STATE_HOME:-$HOME/.local/state}/omadows
 marker=.omadows
 # taskview before taskbar: the taskbar preset adds StartBar's Task View button only once omaview is installed and enabled.
-all=(appearance floating taskview taskbar topbar switcher sounds redress)
+all=(appearance floating taskview taskbar topbar switcher desktop sounds redress)
 switcher_id=io.github.bmaltais.omadows-switcher
-switcher_dest=$HOME/.config/omarchy/plugins/$switcher_id
+desktop_id=io.github.bmaltais.omadows-desktop
 taskview_id=io.github.bmaltais.omaview
 taskview_dest=$HOME/.config/omarchy/plugins/$taskview_id
 taskview_conf=${OMADOWS_TASKVIEW_CONF:-$here/taskview/omaview.conf}
@@ -163,37 +164,54 @@ topbar_status() { "$here/taskbar/omadows-topbar" status; }
 topbar_on() { "$here/taskbar/omadows-topbar" apply; }
 topbar_off() { "$here/taskbar/omadows-topbar" restore || echo "uninstall: could not put the top bar entries back; see above." >&2; }
 
-# ---------------------------------------------------------------- switcher
-switcher_check() { [[ ! -e $switcher_dest || -f $switcher_dest/$marker ]] || refuse "$switcher_dest" plugin; }
-switcher_status() { [[ -f $switcher_dest/$marker ]] && echo ours; }
-switcher_on() {
-  local stage
-  switcher_check
+# ---------------------------------------------------------------- switcher and desktop
+# Two shell plugins of ours, copied from this checkout into ~/.config/omarchy/plugins and enabled: the folder is ours when it holds
+# our marker, a folder without it is somebody's own and stays. plugin_on ID SRCDIR EXTRA LABEL OKMSG, plugin_off ID LABEL.
+plugin_dest() { echo "$HOME/.config/omarchy/plugins/$1"; }
+plugin_check() { local dest; dest=$(plugin_dest "$1"); [[ ! -e $dest || -f $dest/$marker ]] || refuse "$dest" plugin; }
+plugin_status() { [[ -f $(plugin_dest "$1")/$marker ]] && echo ours; }
+plugin_on() {
+  local id=$1 src=$2 extra=$3 label=$4 okmsg=$5 stage dest
+  plugin_check "$id"
+  dest=$(plugin_dest "$id")
   # Copied through a staging folder, so a plugin being reloaded never sees half of it.
-  mkdir -p "$(dirname "$switcher_dest")"
-  stage=$(mktemp -d "$(dirname "$switcher_dest")/.$switcher_id.XXXXXX")
+  mkdir -p "$(dirname "$dest")"
+  stage=$(mktemp -d "$(dirname "$dest")/.$id.XXXXXX")
   chmod 755 "$stage"
-  cp -R "$here/plugin-switcher/." "$stage/"
-  echo "Installed by omadows install.sh --switcher. Reinstalling replaces this folder; uninstall.sh removes it." >"$stage/$marker"
-  rm -rf "${switcher_dest:?}"
-  mv "$stage" "$switcher_dest"
-  echo "installed the Alt+Tab plugin $switcher_id"
+  cp -R "$src/." "$stage/"
+  echo "Installed by omadows extras on $extra. Reinstalling replaces this folder; uninstall.sh removes it." >"$stage/$marker"
+  rm -rf "${dest:?}"
+  mv "$stage" "$dest"
+  echo "installed the $label plugin $id"
   # The running shell has to know the new folder before it can enable it. Both are best effort: with no shell running,
-  # enable it later with: omarchy plugin enable $switcher_id
+  # enable it later with: omarchy plugin enable $id
   omarchy-shell -q shell rescanPlugins >/dev/null 2>&1 || true
-  if omarchy plugin enable "$switcher_id"; then
-    echo "enabled it; the themes take Alt+Tab for it the next time one loads (omarchy theme set NAME)"
+  if omarchy plugin enable "$id"; then
+    echo "enabled it; $okmsg"
   else
-    echo "install: could not enable it. Start the Omarchy shell, then run: omarchy plugin enable $switcher_id" >&2
+    echo "install: could not enable it. Start the Omarchy shell, then run: omarchy plugin enable $id" >&2
   fi
 }
-switcher_off() {
+plugin_off() {
   # The shell may not be running; the plugin is removed either way. A folder without our marker is somebody's own and stays.
-  [[ -f $switcher_dest/$marker ]] || return 0
-  omarchy plugin disable "$switcher_id" >/dev/null 2>&1 || true
-  rm -rf "${switcher_dest:?}"
-  echo "removed the Alt+Tab plugin $switcher_id"
+  local dest
+  dest=$(plugin_dest "$1")
+  [[ -f $dest/$marker ]] || return 0
+  omarchy plugin disable "$1" >/dev/null 2>&1 || true
+  rm -rf "${dest:?}"
+  echo "removed the $2 plugin $1"
 }
+
+switcher_check() { plugin_check "$switcher_id"; }
+switcher_status() { plugin_status "$switcher_id"; }
+switcher_on() { plugin_on "$switcher_id" "$here/plugin-switcher" switcher "Alt+Tab" "the themes take Alt+Tab for it the next time one loads (omarchy theme set NAME)"; }
+switcher_off() { plugin_off "$switcher_id" "Alt+Tab"; }
+
+# Desktop icons and the right-click desktop menu (plugin-desktop/): a layer on the Bottom layer, live as soon as it is enabled.
+desktop_check() { plugin_check "$desktop_id"; }
+desktop_status() { plugin_status "$desktop_id"; }
+desktop_on() { plugin_on "$desktop_id" "$here/plugin-desktop" desktop "desktop icons" "the icons are on the desktop of your leftmost monitor now"; }
+desktop_off() { plugin_off "$desktop_id" "desktop icons"; }
 
 # ---------------------------------------------------------------- sounds
 # Omarchy plays no sound for notifications. This copies sounds/omadows-sounds and its CC0 sound files to ~/.local/share/omadows/sounds
