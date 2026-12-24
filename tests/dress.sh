@@ -637,5 +637,28 @@ runi --install https://github.com/u/omarchy-broken-theme >"$scratch/out" 2>&1 &&
 grep -q 'stays installed raw' "$scratch/out" || fail "a failed dressing: not said that the theme stays installed"
 { [[ -d $themes/broken ]] && [[ $(calls | grep -c 'theme set') == 0 ]]; } || fail "a failed dressing: switched, or the raw theme went"
 
+# ---- a symlinked backgrounds/ is skipped alone; the top-level intros/ and loops/ still come through (#17, item 7)
+new_home sl
+mk sym "#1e222a" "#abb2bf" "#61afef"
+mkdir -p "$scratch/elsewhere" "$themes/sym/intros" "$themes/sym/loops"
+echo x >"$scratch/elsewhere/1.jpg"
+ln -s "$scratch/elsewhere" "$themes/sym/backgrounds"
+echo intro >"$themes/sym/intros/1.mp4"; echo loop >"$themes/sym/loops/1.mp4"
+run sym >"$scratch/out" 2>&1 || fail "sym: a symlinked backgrounds/ made dress fail: $(cat "$scratch/out")"
+{ [[ -L $themes/windows-sym/intros/1.mp4 && -L $themes/windows-sym/loops/1.mp4 ]]; } || fail "sym: top-level intros/ and loops/ were skipped with the symlinked backgrounds/"
+[[ ! -e $themes/windows-sym/backgrounds ]] || fail "sym: a symlinked backgrounds/ was followed"
+grep -q 'sym/backgrounds (a symlink)' "$scratch/out" || fail "sym: the report does not name the skipped backgrounds/"
+
+# ---- your own pictures in backgrounds/SOURCE are not linked (Omarchy reads that folder only for a theme of that name), and are named (#17, item 8)
+new_home ub
+mk mine "#1e222a" "#abb2bf" "#61afef"
+mkdir -p "$home/.config/omarchy/backgrounds/mine"; echo x >"$home/.config/omarchy/backgrounds/mine/mine.jpg"
+run mine >"$scratch/out" 2>&1 || fail "mine: dress failed: $(cat "$scratch/out")"
+[[ ! -e $themes/windows-mine/backgrounds ]] || fail "mine: the user's pictures of the source were linked"
+{ grep -q 'backgrounds/mine (yours' "$scratch/out" && grep -q 'backgrounds/windows-mine' "$scratch/out"; } || fail "mine: the report does not say where the pictures for the dressed theme go"
+new_home ub2
+mk bare "#1e222a" "#abb2bf" "#61afef"
+run bare >"$scratch/out" 2>&1; ! grep -q 'yours' "$scratch/out" || fail "bare: a note about pictures, with none"
+
 ((failed == 0)) && echo "dress: ok"
 exit "$failed"
