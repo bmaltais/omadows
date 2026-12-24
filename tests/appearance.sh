@@ -15,7 +15,7 @@ expect() { # expect WHAT COMMAND...: shows the output when it fails
   out=$("$@" 2>&1) || { fail "$what"; printf '    %s\n' "${out//$'\n'/$'\n    '}"; }
 }
 
-# ---- fixtures: the four archives, as small as the install steps allow
+# ---- fixtures: the three archives (the cursors are not downloaded: they come from appearance/cursors), as small as the install steps allow
 fx=$scratch/fixtures
 mkdir -p "$fx"
 python3 -I - "$fx" <<'PY'
@@ -39,8 +39,6 @@ while (($#)); do case $1 in -d) d=$2; shift 2;; -n) n=$2; shift 2;; -t) shift 2;
 for v in "" -dark; do mkdir -p "$d/$n$v"; printf '[Icon Theme]\\nName=Win11\\nInherits=hicolor,breeze\\n' >"$d/$n$v/index.theme"; done
 """
 tar("icons.tar.gz", [("install.sh", installer, 0o755)])
-tar("cursors.tar.gz", [("COPYING", "gpl", 0o644), ("cursors/LICENSE", "gpl cursors", 0o644),
-                       ("cursors/dist-dark/cursors/left_ptr", "arrow", 0o644), ("cursors/dist/cursors/left_ptr", "black", 0o644)])
 with zipfile.ZipFile(os.path.join(out, "font.zip"), "w") as z:
     z.writestr("selawk.ttf", "ttf")
     z.writestr("selawk.woff", "woff")
@@ -48,7 +46,7 @@ PY
 conf=$scratch/assets.conf
 {
   echo "# fixtures"
-  for pair in "fluent-gtk:gtk.tar.gz" "win11-icons:icons.tar.gz" "fluent-cursors:cursors.tar.gz" "selawik:font.zip"; do
+  for pair in "fluent-gtk:gtk.tar.gz" "win11-icons:icons.tar.gz" "selawik:font.zip"; do
     echo "${pair%%:*} https://example.invalid/${pair#*:} $(sha256sum "$fx/${pair#*:}" | cut -d' ' -f1)"
   done
 } >"$conf"
@@ -127,7 +125,12 @@ done
 [[ $(cat "$share/themes/Omadows-Light/gtk-4.0/gtk-dark.css") == Dark-4.0 ]] || fail "appearance: gtk-dark.css is not the Dark file"
 [[ $(cat "$share/themes/Omadows-Dark/gtk-3.0/gtk.css") == Dark-3.0 ]] || fail "appearance: Dark gtk.css is not the Dark file"
 [[ -f $share/themes/Omadows-Light/gtk-4.0/assets/scalable/s.svg ]] || fail "appearance: scalable assets missing"
-[[ $(cat "$share/icons/Omadows-Cursors/cursors/left_ptr") == arrow ]] || fail "appearance: cursor is not dist-dark"
+cur=$share/icons/Omadows-Cursors
+[[ $(head -c4 "$cur/cursors/default") == Xcur && -L $cur/cursors/left_ptr && $(readlink "$cur/cursors/left_ptr") == default ]] || fail "appearance: cursor is not this repo's theme"
+diff -r "$root/appearance/cursors/Omadows-Cursors" "$cur" -x COPYING -x .omadows >/dev/null || fail "appearance: installed cursors differ from appearance/cursors/Omadows-Cursors"
+cmp -s "$root/LICENSE" "$cur/COPYING" || fail "appearance: cursor licence not installed"
+grep -qx 'Name=Omadows-Cursors' "$cur/index.theme" || fail "appearance: cursor theme not named Omadows-Cursors"
+run "$root/appearance/omadows-appearance" --assets-installed || fail "appearance: assets not reported as installed"
 grep -qx 'Inherits=hicolor,breeze,Adwaita' "$share/icons/Omadows-Win11/index.theme" || fail "appearance: icons do not fall back to Adwaita"
 grep -qx 'Name=Omadows-Win11-dark' "$share/icons/Omadows-Win11-dark/index.theme" || fail "appearance: icon theme not renamed"
 [[ -f $share/fonts/omadows/selawk.ttf && ! -e $share/fonts/omadows/selawk.woff ]] || fail "appearance: font files wrong"
@@ -210,6 +213,23 @@ expect "hook, skipping what was applied" run bash "$hook" omadows-light
 expect "uninstall with a skip file" run "$root/uninstall.sh"
 [[ $(snapshot) == "$stock" ]] || fail "skip: uninstall did not leave the stock values: $(snapshot)"
 [[ -f $home/.config/omadows/appearance-skip ]] || fail "uninstall: removed the owner's appearance-skip"
+
+# ---- an earlier install: the downloaded Fluent cursors (marked as ours) are replaced by the repo's, whatever else is there
+new_home g omadows-light
+old=$home/.local/share/icons/Omadows-Cursors
+mkdir -p "$old/cursors" && echo old >"$old/cursors/left_ptr" && echo old >"$old/cursors/pointer" && echo old >"$old/cursors/fluent-only"
+printf 'Installed by omadows (Fluent cursors, GPL-3.0). Removed by omadows uninstall.sh.\n' >"$old/.omadows"
+printf 'GPL' >"$old/COPYING"
+expect "install --appearance over the old cursors" run "$root/install.sh" --appearance
+[[ ! -e $old/cursors/fluent-only && $(head -c4 "$old/cursors/default") == Xcur && -L $old/cursors/left_ptr && $(head -c4 "$old/cursors/pointer") == Xcur ]] ||
+  fail "old cursors: not replaced by the repo's theme"
+grep -q 'MIT' "$old/.omadows" || fail "old cursors: marker not renewed"
+! grep -q Fluent "$old/.omadows" || fail "old cursors: marker still names Fluent"
+cmp -s "$root/LICENSE" "$old/COPYING" || fail "old cursors: GPL notice left in the folder"
+printf 'Installed by omadows (Fluent cursors, GPL-3.0). Removed by omadows uninstall.sh.\n' >"$old/.omadows"
+run "$root/appearance/omadows-appearance" --assets-installed && fail "old cursors: reported as up to date"
+expect "uninstall after the upgrade" run "$root/uninstall.sh"
+[[ ! -e $old ]] || fail "old cursors: uninstall left the folder"
 
 # ---- no desktop session (no D-Bus): files only, no error, nothing set
 new_home c omadows-light

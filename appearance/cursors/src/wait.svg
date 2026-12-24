@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24">
+  <g id="spin" fill="none" stroke-linecap="round">
+    <circle cx="12" cy="12" r="7.2" stroke="#fff" stroke-opacity=".5" stroke-width="4.4"/>
+    <circle cx="12" cy="12" r="7.2" stroke="#0f6fde" stroke-opacity=".22" stroke-width="2.4"/>
+    <path d="M4.8,12 A7.2,7.2 0 0 1 12,4.8" stroke="#0f6fde" stroke-opacity=".5" stroke-width="2.4"/>
+    <path d="M12,4.8 A7.2,7.2 0 0 1 18.77,14.46" stroke="#0f6fde" stroke-width="2.4"/>
+  </g>
+</svg>
