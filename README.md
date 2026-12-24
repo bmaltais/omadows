@@ -564,7 +564,7 @@ a repeated key, an unused key with an odd colour, a `[header]` are fine; `mode` 
 **Licences: links only.** The wallpapers, intro and loop clips (`backgrounds/`, with its `intros/` and `loops/`) and the
 `preview.png` are per-file symlinks into the source theme's folder; nothing of a marketplace theme is copied into this
 repo or into the dressed theme, because their licences are the authors' (some say none). Only regular files are linked;
-a symlink in the source is skipped and named, never followed. So the dressed theme needs its source: remove the source
+a symlink in the source is skipped and named, never followed (a symlinked `backgrounds/` is skipped with what is inside it; the top-level `intros/` and `loops/` still come through). Your own pictures in `~/.config/omarchy/backgrounds/THEME` are not linked: Omarchy reads that folder only while a theme named exactly THEME is set, so `dress` names the folder in its report; put pictures for the dressed theme in `~/.config/omarchy/backgrounds/windows-THEME`, which Omarchy reads by itself. So the dressed theme needs its source: remove the source
 and the wallpapers break (`./dress --list` says so). Nothing else of the source is carried: no Lua, no `shell.toml`, no
 terminal or app files, which could fight the look (the notification card is the look's own, not the source's). It refuses a theme that is not installed, a `colors.toml` it cannot read
 (it names the key), a name with a path in it, an Omadows theme, and a `windows-<theme>` folder it did not make. It never runs

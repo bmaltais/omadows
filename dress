@@ -32,7 +32,10 @@ What it writes, from a THEME in ~/.config/omarchy/themes or in Omarchy's own the
   colors.toml    adapted to the look (colour/dress_colour.py): Fluent surfaces, the theme's accent made readable, its
                  foreground when it reads 7:1, its ANSI colours with the dull ones moved in lightness; written from parsed values
   wallpapers     one symlink per regular file of the theme's backgrounds/ (with intros/ and loops/) and its preview.png.
-                 Never copied: their licences are the theme's. A symlink in the source is never followed.
+                 Never copied: their licences are the theme's. A symlink in the source is never followed (a symlinked backgrounds/
+                 is skipped with its intros/ and loops/ inside it, not the top-level intros/ and loops/). Your own pictures in
+                 ~/.config/omarchy/backgrounds/THEME are not linked: Omarchy reads that folder only for a theme named THEME; put
+                 the ones for the dressed theme in ~/.config/omarchy/backgrounds/windows-THEME, which it reads by itself.
   hyprland.lua, foot.ini, ghostty.conf, the omadows*.lua modules, the .omadows marker and .dressed
   shell.notifications.toml  the Windows toast card of the look's own theme of the same mode (omadows, or omadows-light), copied as it
                  is: its colours are the fixed Fluent surface and hairline, not the source theme's, so nothing in it is adapted.
@@ -90,6 +93,7 @@ HOME = Path(os.environ.get("HOME", "~")).expanduser()
 THEMES = HOME / ".config/omarchy/themes"
 OMARCHY_THEMES = Path(os.environ.get("OMARCHY_PATH") or "/usr/share/omarchy") / "themes"
 PACKAGED_THEMES = Path(os.environ.get("OMARCHY_PACKAGED_THEMES_PATH") or "/usr/share/omarchy/themes")
+USER_BACKGROUNDS = HOME / ".config/omarchy/backgrounds"
 ACTIVE_NAME = HOME / ".local/state/omarchy/current/theme.name"
 
 
@@ -166,13 +170,19 @@ def read_palette(name, folders):
         raise Refusal(f"{name}: {path}: {error}") from error
 
 
-def plan_wallpapers(folders):
-    """([(relative path, absolute target)], [skipped: what and why]) for the regular files of the wallpaper folders."""
+def plan_wallpapers(folders, source_name=None):
+    """([(relative path, absolute target)], [skipped: what and why]) for the regular files of the wallpaper folders.
+
+    Your own pictures in ~/.config/omarchy/backgrounds/SOURCE are not linked: Omarchy reads that folder only while a theme of that
+    exact name is set (omarchy-theme-set looks in backgrounds/$THEME_NAME), and the dressed theme is windows-SOURCE, whose folder
+    Omarchy reads by itself. Such a folder is named in the report, so nobody wonders where the pictures went."""
     plan, skipped, seen = [], [], set()
     for rel in WALLPAPER_DIRS:
         for folder in folders:
             directory = folder / rel
-            linked = next((folder / part for part in ("backgrounds", rel) if (folder / part).is_symlink()), None)
+            # A symlinked backgrounds/ takes its own subfolders with it, but not the top-level intros/ and loops/.
+            parts = ("backgrounds", rel) if rel.startswith("backgrounds") else (rel,)
+            linked = next((folder / part for part in parts if (folder / part).is_symlink()), None)
             if linked is not None:
                 if f"{linked} (a symlink)" not in skipped:
                     skipped.append(f"{linked} (a symlink)")
@@ -193,6 +203,10 @@ def plan_wallpapers(folders):
                 skipped.append(f"{preview} (not a regular file)")
             else:
                 plan.append(("preview.png", os.path.realpath(preview)))
+    mine = USER_BACKGROUNDS / source_name if source_name else None
+    if mine is not None and mine.is_dir() and any(e.suffix.lower() in MEDIA for e in mine.iterdir()):
+        skipped.append(f"{mine} (yours; Omarchy reads it only for the theme {source_name}. For the dressed theme put pictures in "
+                       f"{USER_BACKGROUNDS / (PREFIX + source_name)}, which it reads by itself)")
     return plan, skipped
 
 
@@ -291,7 +305,7 @@ def make(name, force_mode, accent=KEEP):
         accent = (ours_info(target) or {}).get("accent")
     adapted = dc.adapt(source, force_mode, accent)
     palette = adapted.palette
-    plan, skipped = plan_wallpapers(folders)
+    plan, skipped = plan_wallpapers(folders, folder_name)
     commit = git_commit(source_dir)
 
     stage = None
