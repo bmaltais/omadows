@@ -51,6 +51,9 @@ fi
 # ---- ./dress: the colour rules (and that the shipped terminal files are what dress_files renders), then the command in scratch homes
 python3 -I "$root/tests/dress_test.py" >"$scratch/dress.out" 2>&1 || { cat "$scratch/dress.out"; fail "dress: colour tests"; }
 
+# ---- the cursor theme: complete, well-formed Xcursor files, and the committed files are what scripts/build-cursors makes of the SVG sources
+python3 -I "$root/tests/cursors_test.py" >"$scratch/cursors.out" 2>&1 || { cat "$scratch/cursors.out"; fail "cursors: tests"; }
+
 # ---- the themes ship no wallpapers (Omarchy draws a background from a theme's colours)
 [[ -f $root/CREDITS.md ]] || fail "CREDITS.md missing"
 for t in "$root"/themes/*/; do

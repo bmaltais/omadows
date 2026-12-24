@@ -49,6 +49,10 @@ redistribution licence) and Freesound (mostly CC-BY, which needs per-file credit
 - The palettes are original, chosen to feel like Windows 11's neutral surfaces and blue accent. They
   are not copied from Windows Terminal's schemes or from any Microsoft file.
 
+## Cursors
+
+`appearance/cursors/` (`Omadows-Cursors`, installed by `install.sh --appearance`) is **original artwork drawn for omadows**, MIT like the rest of the repo. Every shape was drawn by eye as vector geometry from a written description; no Microsoft cursor file, no pack made from one, and no screenshot of a Windows cursor was used or traced, and no other cursor theme's artwork was read. How, and the list of names: [docs/cursors.md](docs/cursors.md). `scripts/build-cursors` builds it from the SVG sources.
+
 ## Downloaded by `install.sh --appearance`
 
 None of this is in the repo or copied into it: `install.sh --appearance` fetches each file from GitHub at a pinned
@@ -59,10 +63,9 @@ commit or release, checks its sha256 against `appearance/assets.conf`, and insta
 | --- | --- | --- | --- |
 | GTK theme (`Omadows-Light`, `Omadows-Dark`; Fluent, the files copied as they are) | [vinceliuice/Fluent-gtk-theme](https://github.com/vinceliuice/Fluent-gtk-theme) | GPL-3.0 | commit `7a49a46` (2026-08-17) |
 | Icon theme (`Omadows-Win11`, `-dark`; the upstream installer is run, then the name and fallback lines of `index.theme` are edited) | [yeyushengfan258/Win11-icon-theme](https://github.com/yeyushengfan258/Win11-icon-theme), made from [Yaru](https://github.com/ubuntu/yaru) | GPL-3.0 | commit `a5b460a` (2025-11-14) |
-| Cursor theme (`Omadows-Cursors`; the white arrow set, `cursors/dist-dark`) | [vinceliuice/Fluent-icon-theme](https://github.com/vinceliuice/Fluent-icon-theme), after [capitaine-cursors](https://github.com/keeferrourke/capitaine-cursors) and Qogir | GPL-3.0 | commit `c8a244f` (2026-08-30) |
 | UI font Selawik | [microsoft/Selawik](https://github.com/microsoft/Selawik) | SIL OFL 1.1 (not MIT) | release 1.01 |
 
-The Win11 icons and the cursors are drawn in the spirit of Windows 11 by their authors; they are not files taken
+The Win11 icons are drawn in the spirit of Windows 11 by their authors; they are not files taken
 from Windows. omadows has not checked them against Microsoft's artwork, and does not vouch for them beyond their
 own licence statements.
 

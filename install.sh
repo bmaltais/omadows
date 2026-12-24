@@ -4,8 +4,9 @@
 # Any other Omarchy theme can wear the look too: ./dress THEME makes windows-THEME (a dressed theme).
 # --floating also makes new windows float (Windows-style: titlebars, drag, snap), the way Omarchy's
 # Appearance > Workspace Layout does; uninstall.sh puts the earlier default back.
-# --appearance also gives apps the look inside: a Fluent GTK theme, Win11 icons, a Fluent cursor and the Selawik
-# font, fetched from GitHub at pinned, checksummed versions into ~/.local/share. It is applied while the look is on (the
+# --appearance also gives apps the look inside: a Fluent GTK theme, Win11 icons, omadows' own cursors and the Selawik
+# font. The cursors ship in this repo (appearance/cursors, MIT); the rest is fetched from GitHub at pinned, checksummed versions
+# into ~/.local/share. It is applied while the look is on (the
 # active theme is an Omadows one or a dressed one), and your own values come back when you leave it or run uninstall.sh.
 # --taskbar sets up StartBar like the Windows 11 taskbar (centred icons, clock, snap layouts, grouped windows,
 # 85% opacity, bottom edge) by setting eight keys (up to thirteen with a StartBar that has the Super tap, the Quick Settings flyout, the tray overflow and the Task View button, the last one only with --taskview) of its entry in ~/.config/omarchy/shell.json; it never

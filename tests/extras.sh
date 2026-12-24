@@ -106,6 +106,7 @@ new_home c
 for d in .local/share/themes/Omadows-Light .local/share/themes/Omadows-Dark .local/share/icons/Omadows-Win11 .local/share/icons/Omadows-Win11-dark .local/share/icons/Omadows-Cursors .local/share/fonts/omadows; do
   mkdir -p "$home/$d" && echo x >"$home/$d/.omadows"
 done
+printf 'Installed by omadows (Omadows cursors, drawn for omadows, MIT). Removed by omadows uninstall.sh.\n' >"$home/.local/share/icons/Omadows-Cursors/.omadows"
 run "$root/appearance/omadows-appearance" --assets-installed || fail "--assets-installed: false with every asset there"
 run "$root/appearance/omadows-appearance" --cursor-file on >/dev/null 2>&1 || fail "--cursor-file on failed"
 [[ $(cat "$home/.local/state/omadows/appearance/cursor") == Omadows-Cursors ]] || fail "--cursor-file on: wrong content"

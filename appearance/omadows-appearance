@@ -1,11 +1,11 @@
 #!/bin/bash
 # omadows-appearance
-# The look inside apps: a Fluent GTK theme, Win11 icons, a Fluent cursor, the Selawik UI font. One file,
+# The look inside apps: a Fluent GTK theme, Win11 icons, omadows' own cursors, the Selawik UI font. One file,
 # four jobs, picked by the first argument:
 #   omadows-appearance THEME          Omarchy's theme-set hook (the installed copy of this file). A theme of the
 #                                     look (an Omadows theme or a dressed one, by its marker): apply the look. Any other
 #                                     theme: put the user's own values back.
-#   omadows-appearance --install-assets CONF   fetch (pinned, sha256-checked) and install the assets
+#   omadows-appearance --install-assets CONF   fetch (pinned, sha256-checked) and install the assets, and copy the cursors from this repo
 #   omadows-appearance --record                remember the user's own values (once), before anything is changed
 #   omadows-appearance --restore               put the user's own values back, where Omadows' are still set
 #   omadows-appearance --remove-assets         delete what --install-assets installed, and the state
@@ -26,6 +26,10 @@ config=${XDG_CONFIG_HOME:-$HOME/.config}
 themes_dir=$data/themes
 icons_dir=$data/icons
 fonts_dir=$data/fonts/omadows
+# The cursors are drawn for omadows (MIT) and live in this repo, built by scripts/build-cursors: copied, not downloaded.
+repo=$(cd "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/.." && pwd)
+cursors_src=$repo/appearance/cursors/Omadows-Cursors
+cursors_mark="Omadows cursors, drawn for omadows, MIT"
 qt_config=$config/qtengine/config.json
 skip_file=$config/omadows/appearance-skip
 marker=.omadows
@@ -221,14 +225,13 @@ install_icons() { # install_icons SOURCE-DIR: the upstream script, into the fina
   done
 }
 
-install_cursors() {
-  local src=$1 dir=$icons_dir/$cursor_name
+install_cursors() { # the theme of this repo, over whatever omadows put there before (the folder is checked for our marker first)
+  local dir=$icons_dir/$cursor_name
+  [[ -f $cursors_src/index.theme && -d $cursors_src/cursors && -f $repo/LICENSE ]] || { say "no cursor theme in $cursors_src"; return 1; }
   rm -rf "${dir:?}" && mkdir -p "$dir" || return 1
-  # dist-dark is the white arrow with a dark outline, which is what Windows draws.
-  cp -a "$src/cursors/dist-dark/." "$dir/" || return 1
-  printf '[Icon Theme]\nName=%s\n' "$cursor_name" >"$dir/index.theme"
-  cp "$src/cursors/LICENSE" "$dir/COPYING" 2>/dev/null || cp "$src/COPYING" "$dir/" || return 1
-  mark "$dir" "Fluent cursors, GPL-3.0"
+  cp -a "$cursors_src/." "$dir/" || return 1 # the aliases are relative symlinks: kept as they are
+  cp "$repo/LICENSE" "$dir/COPYING" || return 1
+  mark "$dir" "$cursors_mark"
 }
 
 install_font() {
@@ -250,7 +253,7 @@ install_assets_in() { # install_assets_in CONF WORK
     [[ -z $name || $name == \#* ]] && continue
     urls[$name]=$url shas[$name]=$sha
   done <"$conf"
-  for name in fluent-gtk win11-icons fluent-cursors selawik; do
+  for name in fluent-gtk win11-icons selawik; do
     [[ -n ${urls[$name]:-} ]] || { say "$conf does not list $name"; return 1; }
   done
 
@@ -281,7 +284,7 @@ install_assets_in() { # install_assets_in CONF WORK
 
   mkdir -p "$themes_dir" "$icons_dir" "$data/fonts"
   if ! { install_gtk "$work/fluent-gtk" && install_icons "$work/win11-icons" &&
-    install_cursors "$work/fluent-cursors" && install_font "$work/selawik"; }; then
+    install_cursors && install_font "$work/selawik"; }; then
     say "install failed half way; removing what it made"
     while read -r dir; do rm -rf "${dir:?}"; done < <(own_dirs)
     fc_refresh
@@ -322,6 +325,8 @@ assets_installed() {
   while read -r dir; do
     [[ -f $dir/$marker ]] || return 1
   done < <(own_dirs)
+  # Cursors an earlier version installed (the downloaded Fluent ones) are replaced by this repo's.
+  grep -qxF "Installed by omadows ($cursors_mark). Removed by omadows uninstall.sh." "$icons_dir/$cursor_name/$marker"
 }
 
 cursor_file() { # cursor_file on|off: the file the theme's Lua reads at login

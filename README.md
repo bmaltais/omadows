@@ -22,7 +22,7 @@ omadows uses no Microsoft wallpaper, font, icon, sound or logo; the name only sa
   `./dress --install URL` to wear the look (with [omalook](https://github.com/bmaltais/omalook): `omalook dress --install URL`), or dress a local theme with `./dress THEME`.
   To make the accent match whichever wallpaper is set, run [`./accent --from-wallpaper`](#accent).
 - **Fonts**: the titlebar uses Selawik, else Inter, else Noto Sans, else the system sans-serif. Nothing is bundled.
-- **Inside apps** (opt-in, `--appearance`): a Fluent GTK theme, Win11-style icons, a white Fluent cursor and the
+- **Inside apps** (opt-in, `--appearance`): a Fluent GTK theme, Win11-style icons, a white cursor set drawn for omadows and the
   Selawik UI font. See [Inside apps](#inside-apps).
 - **Taskbar** (opt-in, `--taskbar`): [StartBar](https://github.com/bmaltais/StartBar) set up like the Windows 11
   taskbar, and a tap of Super for its Start menu (Omadows' or StartBar's own). See [Taskbar](#taskbar).
@@ -367,15 +367,17 @@ no longer opens the theme picker, one monitor) are in [docs/desktop-icons.md](do
 
 ## Inside apps
 
-`./install.sh --appearance` (it needs `curl`, `tar`, `unzip` and `gtk-update-icon-cache`) fetches four things
+`./install.sh --appearance` (it needs `curl`, `tar`, `unzip` and `gtk-update-icon-cache`) fetches three things
 from GitHub, each at a pinned commit or release and checked against a sha256 in `appearance/assets.conf`, and puts
-them under `~/.local/share`. Nothing is bundled here because they are GPL (or OFL): see `CREDITS.md`.
+them under `~/.local/share`. Nothing of them is bundled here because they are GPL (or OFL): see `CREDITS.md`. The fourth part, the
+cursors, is drawn for omadows and ships in this repo (MIT, [how it was drawn](docs/cursors.md)): it is copied, not fetched. A machine that has the Fluent cursors from an earlier version (the `Omadows-Cursors` folder carries omadows' marker) gets them replaced by
+these at the next `./install.sh --appearance`; a cursor theme you picked yourself is never touched.
 
 | What | Name once installed | Set through |
 | --- | --- | --- |
 | [Fluent](https://github.com/vinceliuice/Fluent-gtk-theme) GTK theme, light and dark | `Omadows-Light`, `Omadows-Dark` | gsettings `gtk-theme` |
 | [Win11](https://github.com/yeyushengfan258/Win11-icon-theme) icons, for light and dark UIs | `Omadows-Win11`, `Omadows-Win11-dark` | gsettings `icon-theme`, and the icon theme of qtengine (Qt apps) |
-| [Fluent](https://github.com/vinceliuice/Fluent-icon-theme) cursors, the white arrow | `Omadows-Cursors` | gsettings `cursor-theme`, `hyprctl setcursor` (live), and `XCURSOR_THEME` for the next login |
+| Cursors drawn for omadows, MIT (white arrow, dark outline, blue busy ring; [`docs/cursors.md`](docs/cursors.md)) | `Omadows-Cursors` | gsettings `cursor-theme`, `hyprctl setcursor` (live), and `XCURSOR_THEME` for the next login |
 | [Selawik](https://github.com/microsoft/Selawik) font | `Selawik` | gsettings `font-name`, and the font of qtengine |
 
 **When it applies.** Omarchy sets `gtk-theme` and `icon-theme` to Adwaita on every `omarchy theme set`, so a
@@ -435,7 +437,8 @@ are. To restyle one, put your own `NAME.svg` into `~/.config/omarchy/icons/<set>
   with `appearance-skip`, above).
 - **Omarchy's own apps** (the shell, Files, terminals) already follow the Omarchy theme colours; this may change their
   icons and font (through qtengine), not their colours. Not seen on a real desktop.
-- The cursors and icons are Fluent and Win11 styles, not a copy of the Windows ones.
+- The icons are Win11 style, not a copy of the Windows ones. The cursors are drawn by eye for omadows to read as a Windows 11 set; they
+  are not the Windows ones and not traced from them.
 
 ## Accent
 
@@ -607,7 +610,7 @@ such record: your own floating layout, which is not ours to change. `omalook` re
 `./install.sh --files-only` installs just the theme folders (and, when a theme of the look is the active one and its files
 changed, prints `Run: omarchy theme set NAME`: Omarchy takes backgrounds and colours from a rendered copy of the active
 theme, which only `omarchy theme set` refreshes; omadows never runs that for you). `omalook` uses these two to switch the whole look in one
-step. Turning `appearance` off keeps the downloaded GTK theme, icons, cursor and font on disk, so turning it on again
+step. Turning `appearance` off keeps the installed GTK theme, icons, cursor and font on disk, so turning it on again
 needs no download; `uninstall.sh` removes them.
 
 ## Update
